@@ -137,6 +137,66 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
   transition: opacity var(--dur-2);
 }
 
+/* ── Nested navigation groups ────────────────────────────────────────────
+   Parent rows toggle a child list; the children keep the original
+   `.nav-item[data-page]` markup so routing, badges and the active
+   indicator behave exactly as before. */
+.nav-group { display: flex; flex-direction: column; gap: 3px; }
+.nav-group + .nav-group { margin-top: 6px; }
+
+.nav-parent { font-weight: 600; color: var(--text-2); }
+.nav-parent .nav-chevron {
+  margin-left: auto;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--dur-2) var(--ease-out), color var(--dur-2);
+}
+.nav-parent:hover .nav-chevron { color: var(--text-2); }
+.nav-group[data-open="false"] > .nav-parent .nav-chevron { transform: rotate(-90deg); }
+
+/* A group holding the open page keeps its parent legible without stealing
+   the active fill from the actual page row. */
+.nav-group.has-active > .nav-parent { color: var(--text-1); }
+.nav-group.has-active > .nav-parent .ico { color: var(--accent); }
+
+/* 1fr → 0fr animates without measuring; the inner wrapper clips the rows
+   and carries the subtle guide line that indents the children. */
+.nav-children {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--dur-3) var(--ease-out);
+}
+.nav-children-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding-block: 2px;
+  overflow: hidden;
+  visibility: visible;
+  /* Guide line drawn as a background so no positioned ancestor is introduced:
+     the nav indicator measures child offsetTop against #sidebar. */
+  background-image: linear-gradient(var(--border), var(--border));
+  background-size: 1px calc(100% - 18px);
+  background-position: 21px 9px;
+  background-repeat: no-repeat;
+}
+.nav-group[data-open="false"] .nav-children { grid-template-rows: 0fr; }
+.nav-group[data-open="false"] .nav-children-inner {
+  visibility: hidden;
+  transition: visibility 0s linear var(--dur-3);
+}
+.nav-children .nav-item {
+  height: 38px;
+  padding-inline-start: 34px;
+  font-size: 13px;
+}
+.nav-children .nav-item .ico { width: 17px; height: 17px; }
+
+.sidebar-foot .nav-settings { flex: none; margin-bottom: 8px; }
+
 .sidebar-foot {
   margin-top: auto;
   display: flex;
@@ -176,6 +236,21 @@ body.sidebar-collapsed .brand-text,
 body.sidebar-collapsed .nav-label,
 body.sidebar-collapsed .side-speed-text { opacity: 0; pointer-events: none; width: 0; }
 body.sidebar-collapsed .nav-item { justify-content: center; padding: 0; gap: 0; }
+/* The rail flattens the hierarchy: parent headers are redundant at icon
+   width, so every page stays one click away exactly as before. */
+body.sidebar-collapsed .nav-parent { display: none; }
+body.sidebar-collapsed .nav-children,
+body.sidebar-collapsed .nav-group[data-open="false"] .nav-children { display: block; }
+body.sidebar-collapsed .nav-group .nav-children-inner {
+  display: flex;
+  gap: 3px;
+  padding-block: 0;
+  background-image: none;
+  visibility: visible;
+  transition: none;
+}
+body.sidebar-collapsed .nav-children .nav-item { height: 42px; }
+body.sidebar-collapsed .nav-chevron { display: none; }
 body.sidebar-collapsed .nav-badge {
   position: absolute;
   top: 6px;

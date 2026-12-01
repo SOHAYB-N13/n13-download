@@ -1,0 +1,355 @@
+/* ── Batch download page ──────────────────────────────────────────────────
+   Scoped to #page-batch.  The shared form primitives (.input, .btn, .field,
+   .tab-btn) stay authoritative — this file only composes them into the batch
+   workspace and refines the pieces the page owns: the mode switcher, the URL
+   editor, the integrated path picker and the action footer. */
+
+/* ── Page header ───────────────────────────────────────────────────────── */
+
+.page-head.is-batch { padding: 8px 2px 14px; }
+.page-head.is-batch h1 { font-size: 22px; }
+.page-head.is-batch p { margin-top: 3px; font-size: 13px; }
+
+/* ── Card shell ────────────────────────────────────────────────────────── */
+
+.batch-card { padding: 20px 22px 18px; margin-bottom: 0; }
+
+/* ── Mode switcher ─────────────────────────────────────────────────────── */
+
+.batch-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 18px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.batch-tabs {
+  display: inline-flex;
+  gap: 3px;
+  margin: 0;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-input) 72%, transparent);
+}
+
+.batch-tabs .tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 15px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 560;
+  color: var(--text-2);
+  transition: background var(--dur-2), color var(--dur-2), box-shadow var(--dur-2);
+}
+.batch-tabs .tab-btn .ico {
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+  transition: color var(--dur-2);
+}
+.batch-tabs .tab-btn:hover { color: var(--text-1); background: var(--bg-hover); }
+.batch-tabs .tab-btn:hover .ico { color: var(--text-2); }
+.batch-tabs .tab-btn.active {
+  color: var(--text-1);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border);
+}
+.batch-tabs .tab-btn.active .ico { color: var(--accent); }
+.batch-tabs .tab-btn:focus-visible { outline-offset: 2px; }
+
+.batch-mode-note {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* ── URL editor ────────────────────────────────────────────────────────── */
+
+.batch-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+.batch-field-head .field-label { font-size: 12.5px; font-weight: 570; }
+
+.batch-count {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-left: 0;
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 620;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.batch-count:empty { display: none; }
+
+.batch-textarea {
+  display: block;
+  width: 100%;
+  min-height: 168px;
+  margin-bottom: 0;
+  padding: 13px 16px;
+  border-radius: var(--r-md);
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--bg-input) 70%, transparent);
+  font-size: 12.5px;
+  line-height: 1.7;
+  letter-spacing: 0.01em;
+  tab-size: 4;
+}
+.batch-textarea::placeholder { color: var(--text-3); opacity: 0.85; }
+.batch-textarea:hover { border-color: var(--border-strong); }
+.batch-textarea:focus {
+  border-color: var(--accent-ring);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--bg-card);
+}
+
+/* ── Settings row: group + destination ─────────────────────────────────── */
+
+.batch-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 16px;
+  margin-top: 16px;
+}
+.batch-settings .field { flex: 1 1 300px; }
+.batch-settings #batchProjectRow { flex: 0 1 230px; }
+
+/* The destination field reads as one control: a subtle frame around the
+   folder icon, the path and the Browse action, with the whole frame taking
+   the focus ring. */
+.batch-path {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0;
+  padding-inline: 12px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  transition: border-color var(--dur-2), box-shadow var(--dur-2), background var(--dur-2);
+}
+.batch-path:hover { border-color: var(--border-strong); }
+.batch-path:focus-within {
+  border-color: var(--accent-ring);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--bg-card);
+}
+.batch-path .batch-path-ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--text-3);
+}
+.batch-path .input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12.5px;
+}
+.batch-path .input:hover,
+.batch-path .input:focus { border: 0; background: transparent; box-shadow: none; }
+.batch-path .input:focus-visible { outline: none; }
+
+.batch-path .btn {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: calc(var(--r-sm) - 3px);
+  font-size: 12px;
+  gap: 6px;
+}
+.batch-path .btn .ico { width: 14px; height: 14px; }
+
+/* Group select: an in-app listbox instead of the native popup.
+   The native <select> stays hidden and authoritative, but Windows renders its
+   popup with the system palette, so the visible control and menu are ours. */
+.batch-select {
+  position: relative;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  transition: border-color var(--dur-2), box-shadow var(--dur-2), background var(--dur-2);
+}
+.batch-select:hover { border-color: var(--border-strong); }
+.batch-select:focus-within,
+.batch-select.is-open {
+  border-color: var(--accent-ring);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--bg-card);
+}
+.batch-select-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 100%;
+  padding-inline: 12px 11px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: start;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.batch-select-trigger:focus-visible { outline: none; }
+.batch-select-ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--text-3);
+}
+.batch-select-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-select-caret {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--dur-2);
+}
+.batch-select.is-open .batch-select-caret { transform: rotate(180deg); }
+
+.batch-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline: 0;
+  z-index: 40;
+  padding: 5px;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  animation: fadeIn var(--dur-1) var(--ease-out);
+}
+.batch-select-menu:focus { outline: none; }
+.batch-select-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 9px;
+  border-radius: var(--r-xs);
+  font-size: 12.5px;
+  color: var(--text-1);
+  cursor: pointer;
+}
+.batch-select-option:hover,
+.batch-select-option.is-active { background: var(--bg-hover); }
+.batch-select-option[aria-selected="true"] {
+  color: var(--accent);
+  font-weight: 620;
+}
+.batch-select-option[aria-selected="true"]::after {
+  content: "✓";
+  margin-inline-start: auto;
+  font-size: 12px;
+}
+
+/* ── Pattern panel ─────────────────────────────────────────────────────── */
+
+.batch-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 16px;
+  padding: 10px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-input);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.batch-note .ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-3);
+}
+
+.batch-pattern-grid {
+  grid-template-columns: minmax(120px, 150px) minmax(120px, 150px) minmax(0, 1fr);
+  gap: 14px 16px;
+}
+.batch-pattern-grid .input-num { width: 100%; }
+
+/* ── Action footer ─────────────────────────────────────────────────────── */
+
+.batch-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.batch-actions .btn { height: 38px; }
+.batch-actions .batch-secondary {
+  color: var(--text-2);
+  font-weight: 560;
+}
+.batch-actions .batch-secondary:hover:not(:disabled) { color: var(--text-1); }
+.batch-actions .batch-primary { min-width: 132px; }
+.batch-actions.is-single { justify-content: flex-end; }
+
+/* ── Responsive ────────────────────────────────────────────────────────── */
+
+@media (max-width: 820px) {
+  .batch-settings .field,
+  .batch-settings #batchProjectRow { flex: 1 1 100%; }
+}
+
+@media (max-width: 720px) {
+  .batch-card { padding: 16px; }
+  .batch-topbar { margin-bottom: 14px; }
+  .batch-mode-note { display: none; }
+  .batch-tabs { width: 100%; }
+  .batch-tabs .tab-btn { flex: 1 1 0; padding: 0 10px; }
+  .batch-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .batch-actions .btn { width: 100%; }
+  .batch-actions.is-single { flex-direction: column; }
+}
+
+@media (max-width: 560px) {
+  .batch-pattern-grid .field,
+  .batch-pattern-grid .field.span-2 { grid-column: 1 / -1; }
+  .batch-path .btn span { display: none; }
+  .batch-path .btn { padding: 0 9px; }
+}

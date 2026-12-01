@@ -1047,6 +1047,117 @@ const App = {
         sel.addEventListener("change", () => { sel.dataset.touched = "1"; });
       }
     });
+    // The hidden native select is the source of truth; mirror it into the
+    // Batch page's visible listbox after any project-list refresh.
+    if (this._batchGroupSelect) this._batchGroupSelect.sync();
+  },
+
+  /**
+   * Replace the group select's native popup with an in-app listbox.
+   *
+   * The native <select> stays hidden and authoritative: `_syncProjectSelects`
+   * fills it, the queue handler reads its value, and choosing an item fires the
+   * same `change` event.  Only the presentation changes, because Windows paints
+   * the native popup with the system palette and it cannot be themed.
+   */
+  _bindBatchGroupSelect() {
+    const root = Utils.$id("batchProjectSelect");
+    const trigger = Utils.$id("batchProjectTrigger");
+    const menu = Utils.$id("batchProjectMenu");
+    const native = Utils.$id("batchProject");
+    const valueEl = Utils.$id("batchProjectValue");
+    if (!root || !trigger || !menu || !native || !valueEl) return;
+
+    let open = false;
+    let activeIndex = -1;
+    let lastSig = "";
+
+    const items = () => Array.from(menu.querySelectorAll(".batch-select-option"));
+    const options = () => Array.from(native.options);
+
+    const setActive = (index) => {
+      const list = items();
+      if (!list.length) return;
+      activeIndex = (index + list.length) % list.length;
+      list.forEach((el, i) => el.classList.toggle("is-active", i === activeIndex));
+      menu.setAttribute("aria-activedescendant", list[activeIndex].id);
+      list[activeIndex].scrollIntoView({ block: "nearest" });
+    };
+
+    const sync = () => {
+      const list = options();
+      const sig = list.map((o) => o.value + "\u0000" + o.textContent).join("\u0001")
+        + "::" + native.value;
+      if (sig === lastSig) return;
+      lastSig = sig;
+      valueEl.textContent = list[native.selectedIndex]?.textContent || "";
+      menu.innerHTML = list.map((o, i) =>
+        `<div class="batch-select-option" id="batchProjectOption${i}" role="option"` +
+        ` data-index="${i}" aria-selected="${i === native.selectedIndex ? "true" : "false"}">` +
+        `${Utils.escapeHtml(o.textContent)}</div>`
+      ).join("");
+      if (open) setActive(Math.max(native.selectedIndex, 0));
+    };
+
+    const close = (focusTrigger = false) => {
+      if (!open) return;
+      open = false;
+      menu.hidden = true;
+      root.classList.remove("is-open");
+      trigger.setAttribute("aria-expanded", "false");
+      menu.removeAttribute("aria-activedescendant");
+      if (focusTrigger) trigger.focus();
+    };
+
+    const openMenu = () => {
+      sync();
+      if (!native.options.length) return;
+      open = true;
+      menu.hidden = false;
+      root.classList.add("is-open");
+      trigger.setAttribute("aria-expanded", "true");
+      menu.focus();
+      setActive(Math.max(native.selectedIndex, 0));
+    };
+
+    const choose = (index) => {
+      const option = native.options[index];
+      if (!option) return;
+      native.value = option.value;
+      native.dispatchEvent(new Event("change", { bubbles: true }));
+      valueEl.textContent = option.textContent;
+      items().forEach((el, i) => el.setAttribute("aria-selected", String(i === index)));
+      close(true);
+    };
+
+    trigger.addEventListener("click", () => (open ? close(true) : openMenu()));
+    trigger.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!open) openMenu();
+      }
+    });
+
+    menu.addEventListener("click", (e) => {
+      const item = e.target.closest(".batch-select-option");
+      if (item) choose(Number(item.dataset.index));
+    });
+
+    menu.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); setActive(activeIndex + 1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); setActive(activeIndex - 1); }
+      else if (e.key === "Home") { e.preventDefault(); setActive(0); }
+      else if (e.key === "End") { e.preventDefault(); setActive(items().length - 1); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(activeIndex); }
+      else if (e.key === "Escape") { e.preventDefault(); close(true); }
+      else if (e.key === "Tab") { close(false); }
+    });
+
+    document.addEventListener("pointerdown", (e) => {
+      if (open && !e.target.closest("#batchProjectSelect")) close(false);
+    });
+
+    this._batchGroupSelect = { sync, close };
   },
 
   _bindBatchPage() {
@@ -1207,6 +1318,7 @@ const App = {
 
     // The project list may not have arrived yet at bind time; this also runs on
     // every `projects_changed` and on navigation, so the selector fills in.
+    this._bindBatchGroupSelect();
     this._syncProjectSelects();
   },
 

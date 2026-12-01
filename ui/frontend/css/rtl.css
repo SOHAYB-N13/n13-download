@@ -105,7 +105,8 @@
 [dir="rtl"] #ndDir,
 [dir="rtl"] #grpFDir,
 [dir="rtl"] #reFolder,
-[dir="rtl"] #batchDir { direction: ltr; unicode-bidi: isolate; }
+[dir="rtl"] #batchDir,
+[dir="rtl"] #patternDir { direction: ltr; unicode-bidi: isolate; }
 [dir="rtl"] .pattern-item { direction: ltr; unicode-bidi: plaintext; text-align: left; }
 /* The Advanced-options disclosure points right in LTR; in RTL it must point
    left. The open (rotated) state points down in both languages. */

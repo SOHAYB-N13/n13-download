@@ -14,12 +14,67 @@
 /* global Utils, I18N, Queue, Groups, ScheduledPanel */
 
 const Nav = {
-  /** Bind sidebar nav items + the collapse toggle. */
+  /** Bind sidebar nav items, expandable groups and the collapse toggle. */
   bind(app) {
     Utils.$qa(".nav-item[data-page]").forEach((item) => {
       item.addEventListener("click", () => app.navigate(item.dataset.page));
     });
+
+    Utils.$qa(".nav-parent[data-nav-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        // Parent headers are hidden in the icon-only rail; ignore any stray
+        // activation so the flattened child list cannot collapse invisibly.
+        if (document.body.classList.contains("sidebar-collapsed")) return;
+        const group = btn.closest(".nav-group");
+        if (group) this.setGroupOpen(app, group, !this.isGroupOpen(group));
+      });
+
+      btn.addEventListener("keydown", (e) => {
+        const group = btn.closest(".nav-group");
+        if (!group || document.body.classList.contains("sidebar-collapsed")) return;
+        const open = this.isGroupOpen(group);
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+          e.preventDefault();
+          if (!open) this.setGroupOpen(app, group, true);
+          if (e.key === "ArrowRight") {
+            const first = group.querySelector(".nav-children .nav-item[data-page]");
+            if (first) first.focus();
+          }
+        } else if (e.key === "ArrowLeft" && open) {
+          e.preventDefault();
+          this.setGroupOpen(app, group, false);
+        }
+      });
+    });
+
     Utils.$id("sidebarToggle")?.addEventListener("click", () => app.toggleSidebar());
+  },
+
+  isGroupOpen(group) {
+    return !group || group.dataset.open !== "false";
+  },
+
+  setGroupOpen(app, group, open) {
+    if (!group) return;
+    const changed = this.isGroupOpen(group) !== open;
+    group.dataset.open = String(open);
+    const btn = group.querySelector(".nav-parent");
+    const collapsed = document.body.classList.contains("sidebar-collapsed");
+    if (btn) btn.setAttribute("aria-expanded", String(open && !collapsed));
+    this.moveNavIndicator(app);
+    if (changed) this.settleIndicator(app, group);
+  },
+
+  /** Keep the indicator in step while the group height animates. */
+  settleIndicator(app, group) {
+    const children = group?.querySelector(".nav-children");
+    if (!children) return;
+    const done = () => this.moveNavIndicator(app);
+    children.addEventListener("transitionend", (e) => {
+      if (e.propertyName === "grid-template-rows") done();
+    }, { once: true });
+    // No transitionend is emitted when the transition is skipped entirely.
+    setTimeout(done, 380);
   },
 
   toggleSidebar(app) {
@@ -29,7 +84,14 @@ const Nav = {
   },
 
   applySidebar(app) {
-    document.body.classList.toggle("sidebar-collapsed", app.state.sidebarCollapsed);
+    const collapsed = app.state.sidebarCollapsed;
+    document.body.classList.toggle("sidebar-collapsed", collapsed);
+    // The parent rows are the only visible items in the rail, so they report
+    // their real (hidden) child state only when the sidebar is expanded.
+    Utils.$qa(".nav-parent").forEach((btn) => {
+      const group = btn.closest(".nav-group");
+      btn.setAttribute("aria-expanded", String(this.isGroupOpen(group) && !collapsed));
+    });
     // The indicator is positioned from offsetTop/offsetHeight, both of which
     // change with the sidebar width. Reposition after the new layout applies.
     requestAnimationFrame(() => this.moveNavIndicator(app));
@@ -47,14 +109,25 @@ const Nav = {
       void target.offsetWidth;
       target.classList.add("page-enter");
     }
+    let activeNav = null;
     Utils.$qa(".nav-item[data-page]").forEach((n) => {
       const on = n.dataset.page === page;
       n.classList.toggle("active", on);
-      if (on) n.setAttribute("aria-current", "page");
-      else n.removeAttribute("aria-current");
+      if (on) {
+        n.setAttribute("aria-current", "page");
+        activeNav = n;
+      } else n.removeAttribute("aria-current");
     });
+
+    // Navigating to a child always reveals it, even if its group was
+    // collapsed manually earlier in the session.
+    const group = activeNav?.closest(".nav-group") || null;
+    Utils.$qa(".nav-group").forEach((g) => g.classList.toggle("has-active", g === group));
+    if (group && !this.isGroupOpen(group)) this.setGroupOpen(app, group, true);
+
     this.moveNavIndicator(app);
     this.renderPageChrome(app);
+    if (group) this.settleIndicator(app, group);
 
     if (page === "history") app._renderHistory();
     if (page === "settings") app._buildSettings();
@@ -70,14 +143,26 @@ const Nav = {
     }
     // The Queue page owns its own rendering (js/queue.js).
     if (page === "queue" && typeof Queue !== "undefined") Queue.render();
+    // The group selector on the Batch page fills from the shared project list;
+    // refresh it on entry so it is never stale after a group change elsewhere.
+    if (page === "batch") app._syncProjectSelects();
   },
 
   moveNavIndicator(app) {
     const active = Utils.$q(".nav-item[data-page].active");
     const ind = Utils.$id("navIndicator");
     if (!active || !ind) return;
-    ind.style.transform = `translateY(${active.offsetTop}px)`;
-    ind.style.height = active.offsetHeight + "px";
+    // When the active page sits inside a collapsed group, anchor the
+    // indicator to the visible parent row.  The collapsed rail flattens the
+    // hierarchy and keeps every child row visible, so there it stays on the
+    // page itself.
+    const group = active.closest(".nav-group");
+    const collapsed = document.body.classList.contains("sidebar-collapsed");
+    const anchor = group && !collapsed && !this.isGroupOpen(group)
+      ? group.querySelector(".nav-parent") || active
+      : active;
+    ind.style.transform = `translateY(${anchor.offsetTop}px)`;
+    ind.style.height = anchor.offsetHeight + "px";
   },
 
   renderPageChrome(app) {
@@ -101,7 +186,12 @@ const Nav = {
     sub.textContent = I18N.t(subKey, meta.sub);
     sub.hidden = compact;
     const head = Utils.$q(".page-head");
-    if (head) head.classList.toggle("is-compact", compact);
+    if (head) {
+      head.classList.toggle("is-compact", compact);
+      // Batch is a focused form rather than a dashboard, so it keeps its
+      // subtitle but uses the tighter header spacing.
+      head.classList.toggle("is-batch", app.state.page === "batch");
+    }
 
     document.title = `${title} · N13 Download Manager`;
   },
