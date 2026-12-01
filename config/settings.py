@@ -448,6 +448,17 @@ class AppConfig:
                 _warn_once_unusable(cat, override)
             name = _safe_category_dirname(cat)
             if name and base_dir:
+                # The New Download dialog seeds its folder field from this
+                # answer.  Browsing to ``.../Videos`` while the category is
+                # also ``Videos`` used to append the name a second time and
+                # create ``Videos/Videos``.  When the base already ends in that
+                # category, it is the category folder.
+                try:
+                    base_name = os.path.basename(os.path.normpath(base_dir))
+                except (OSError, ValueError):
+                    base_name = ""
+                if base_name.casefold() == name.casefold():
+                    return base_dir
                 return os.path.join(base_dir, name)
         return base_dir or ""
 

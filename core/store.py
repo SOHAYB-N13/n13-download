@@ -85,6 +85,7 @@ _TASK_COLUMNS = (
     "schedule_start",
     "schedule_end",
     "shutdown_when_done",
+    "resolved_path",
 )
 
 _INSERT_TASK_SQL = "INSERT INTO tasks ({cols}) VALUES ({marks}) ON CONFLICT(id) DO UPDATE SET {sets}".format(
@@ -195,6 +196,11 @@ class TaskStore:
             str(task.get("schedule_start") or ""),
             str(task.get("schedule_end") or ""),
             1 if task.get("shutdown_when_done") else 0,
+            # The engine's resolved destination (after unique-name handling).
+            # Persisted so cleanup after a restart targets the exact file the
+            # task owns instead of ``directory/filename``, which may differ
+            # once ``unique_filepath`` appended " (1)".
+            str(task.get("resolved_path") or ""),
         )
 
     # ------------------------------------------------------------------ #

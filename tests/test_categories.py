@@ -73,6 +73,17 @@ class DirectoryRoutingTest(unittest.TestCase):
         self.assertEqual(cfg.resolve_category_dir("Compressed", base),
                          os.path.join(base, "Compressed"))
 
+    def test_resolve_category_dir_never_nests_the_same_category(self):
+        cfg = AppConfig()
+        base = "C:/Downloads/Videos"
+        # The dialog can seed the folder with a path that already ends in the
+        # category (e.g. Browse → .../Videos while Videos is selected).
+        self.assertEqual(cfg.resolve_category_dir("Videos", base), base)
+        self.assertEqual(cfg.resolve_category_dir("videos", base), base)
+        # A different category still routes normally.
+        self.assertEqual(cfg.resolve_category_dir("Music", base),
+                         os.path.join(base, "Music"))
+
     def test_serialization_preserves_dict(self):
         cfg = AppConfig()
         cfg.category_dirs = {"Videos": "D:/V"}

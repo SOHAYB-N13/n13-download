@@ -32,7 +32,8 @@ from typing import List, Sequence
 # 2 = projects + tasks.project_id
 # 3 = scheduled_downloads (per-task one-shot scheduling)
 # 4 = per-task daily window + shutdown request
-SCHEMA_VERSION = 4
+# 5 = tasks.resolved_path (exact destination for temp-file ownership)
+SCHEMA_VERSION = 5
 
 # --------------------------------------------------------------------------- #
 # Identity of the implicit project
@@ -279,10 +280,23 @@ def _migrate_to_4(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_to_5(conn: sqlite3.Connection) -> None:
+    """Persist the engine's resolved destination path on the task.
+
+    ``unique_filepath`` can rename the destination (``file (1).bin``) after the
+    task was created.  Without the resolved path, cleanup after a restart looked
+    for ``directory/filename`` and missed the task's actual temporary files.
+    """
+    add_column_if_missing(
+        conn, "tasks", "resolved_path", "resolved_path TEXT NOT NULL DEFAULT ''"
+    )
+
+
 # Ordered, append-only.  Each entry is ``(version, description, callable)``.
 MIGRATIONS: Sequence[tuple] = (
     (1, "baseline: tasks, history, queue_order", _migrate_to_1),
     (2, "projects table and tasks.project_id", _migrate_to_2),
     (3, "persisted one-shot scheduled downloads", _migrate_to_3),
     (4, "per-task schedule window and shutdown request", _migrate_to_4),
+    (5, "persist the resolved destination path", _migrate_to_5),
 )

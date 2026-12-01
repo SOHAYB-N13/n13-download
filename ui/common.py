@@ -491,6 +491,10 @@ class TaskManager(ProjectAdmissionMixin):
 
         self.history: List[Dict[str, Any]] = self._load_history()
         self._restore_queue()
+        # Conservative startup sweep: remove only state-led temp families that
+        # no persisted task owns.  Runs before crash recovery so a restored
+        # resumable task is already represented by its database row.
+        self._sweep_orphan_temp_files()
         # Crash recovery: validate partial files and requeue unfinished tasks.
         self.recover_unfinished()
         # Optionally continue restored downloads immediately.
@@ -1250,13 +1254,22 @@ class TaskManager(ProjectAdmissionMixin):
     def _clear_states(self, states: Iterable[TaskStatus]) -> int:
         wanted = set(states)
         events: List[tuple[str, TaskSnapshot]] = []
+        doomed: List[_TaskRecord] = []
         with self._lock:
             for tid in list(self._order):
                 rec = self._tasks.get(tid)
                 if rec and rec.task.status in wanted:
                     events.append(("removed", self._snap(rec)))
+                    doomed.append(rec)
                     self._remove_record_locked(tid)
             self._save_order_locked()
+        # A cancelled task may still have a worker unwinding.  Let it release
+        # its file handles before cleanup, then remove only the files that
+        # family owns.  Completed tasks are a no-op in ``_cleanup_task_files``.
+        for rec in doomed:
+            if rec.thread and rec.thread.is_alive():
+                rec.thread.join(timeout=8.0)
+            self._cleanup_task_files(rec.task)
         for ev, sn in events:
             self._emit(ev, sn)
         return len(events)
@@ -1980,10 +1993,16 @@ class TaskManager(ProjectAdmissionMixin):
         matching against the task's resolved destination path, so it cannot
         remove files belonging to another task.
 
-        The suffix list lives in :mod:`core.artifacts` because
+        The suffix list and ordering live in :mod:`core.artifacts` because
         ``projects/service.py`` needs the same definition when a user deletes a
         project together with its downloads; two copies would drift and one of
         them would start leaving orphans behind.
+
+        A direct-layout download writes its partial bytes into the destination
+        file itself, so that file is deleted here *only* when the task's own
+        ``.dlstate`` sidecar proves the layout.  The state file is deleted last:
+        if any earlier file is locked, cleanup stops and the marker survives so
+        the family can be identified next time instead of becoming an orphan.
 
         Returns the list of paths that could not be removed (already logged).
         """
@@ -1995,14 +2014,15 @@ class TaskManager(ProjectAdmissionMixin):
         if base is None or not base.parent.is_dir():
             return []
         failures: List[str] = []
-        for entry in artifacts.iter_artifacts(base):
+        for entry in artifacts.incomplete_cleanup_plan(base):
             try:
-                entry.unlink()
+                entry.unlink(missing_ok=True)
             except OSError as exc:
                 failures.append(str(entry))
                 self._logger.warning(
                     "Could not remove temporary file %s: %s", entry, exc
                 )
+                break
         return failures
 
     # ------------------------------------------------------------------
@@ -2246,6 +2266,78 @@ class TaskManager(ProjectAdmissionMixin):
     # Crash recovery
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _norm_path(path: Path | str) -> str:
+        try:
+            return os.path.normcase(os.path.abspath(str(path)))
+        except (OSError, ValueError):
+            return str(path).casefold()
+
+    def _sweep_orphan_temp_files(self) -> int:
+        """Remove state-led temporary families that no persisted task owns.
+
+        Startup only, and deliberately conservative:
+
+        * only the parent folders of known task destinations are scanned, never
+          recursively, so a download folder full of user files is not walked;
+        * a candidate must be a ``*.dlstate`` sidecar that parses as N13 resume
+          state, with every part path inside that same folder;
+        * a family whose destination is owned by *any* database row (including
+          a completed row) is left alone;
+        * a folder holding a restored task without a persisted
+          ``resolved_path`` is skipped: the task's real name may be a
+          ``(1)``-style unique name, so ownership cannot be proven there.  A
+          leftover temp file is cheaper than deleting a resumable download.
+
+        Returns the number of files removed.  Never raises: a cleanup failure
+        must not prevent the queue from loading.
+        """
+        removed = 0
+        try:
+            rows = self._store.list_tasks()
+        except Exception:
+            return 0
+
+        owned: set[str] = set()
+        directories: set[Path] = set()
+        uncertain_dirs: set[str] = set()
+        for row in rows:
+            base = artifacts.task_base_path(
+                str(row.get("resolved_path") or ""),
+                str(row.get("directory") or ""),
+                str(row.get("filename") or ""),
+                str(row.get("label") or ""),
+            )
+            if base is None:
+                continue
+            directories.add(base.parent)
+            owned.add(self._norm_path(base))
+            if not str(row.get("resolved_path") or ""):
+                uncertain_dirs.add(self._norm_path(base.parent))
+
+        for directory in directories:
+            if self._norm_path(directory) in uncertain_dirs:
+                continue
+            for state_file in artifacts.iter_state_files(directory):
+                base = artifacts.base_from_state_file(state_file)
+                if base is None or self._norm_path(base) in owned:
+                    continue
+                plan = artifacts.orphan_state_plan(state_file)
+                if not plan:
+                    continue
+                for entry in plan:
+                    try:
+                        entry.unlink(missing_ok=True)
+                        removed += 1
+                    except OSError as exc:
+                        self._logger.warning(
+                            "Could not remove abandoned temporary file %s: %s",
+                            entry,
+                            exc,
+                        )
+                        break
+        return removed
+
     def recover_unfinished(self) -> int:
         """Validate restored tasks and requeue resumable ones.
 
@@ -2270,7 +2362,10 @@ class TaskManager(ProjectAdmissionMixin):
                 task = rec.task
                 if task.status != TaskStatus.QUEUED:
                     continue
-                directory = Path(task.directory)
+                base = artifacts.task_base_path(
+                    task.resolved_path, task.directory, task.filename, task.label
+                )
+                directory = base.parent if base is not None else Path(task.directory)
                 if not directory.is_dir():
                     task.error = "Destination folder not found — will be re-created"
                     self._save_task_locked(rec)
@@ -2278,14 +2373,25 @@ class TaskManager(ProjectAdmissionMixin):
                     continue
                 # Crash between merge and rename: the file exists and matches
                 # the expected size, but the task never reached COMPLETED.
-                if task.filename:
-                    final = directory / task.filename
+                # A live ``.dlstate`` is authoritative: a direct-layout partial
+                # can reach its full length before every range is proven, so it
+                # must go back to the engine instead of being called complete.
+                if base is not None:
                     try:
                         if (
                             task.total_size > 0
-                            and final.is_file()
-                            and final.stat().st_size == task.total_size
+                            and base.is_file()
+                            and base.stat().st_size == task.total_size
+                            and not artifacts.state_path_for(base).exists()
                         ):
+                            # Any leftover sidecar belongs to the interrupted
+                            # run that produced this file; remove it before the
+                            # task stops being resumable.
+                            for sidecar in artifacts.iter_artifacts(base):
+                                try:
+                                    sidecar.unlink()
+                                except OSError:
+                                    pass
                             task.downloaded_size = task.total_size
                             task.force_status(TaskStatus.COMPLETED, error="")
                             task.completed_at = time.time()

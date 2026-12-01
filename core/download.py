@@ -2132,20 +2132,6 @@ class DownloadController:
             self._print("[yellow]Download cancelled before it started.[/yellow]")
             DownloadContext.clear()
             return False
-        # An unusable destination must fail this download, not raise out of it.
-        # ``mkdir`` raises NotADirectoryError when a path component is a file,
-        # PermissionError for a read-only folder, and OSError for a bad drive —
-        # all of which are the user's situation to fix, not a crash to surface
-        # as a traceback.  ``last_error`` carries the reason to the UI.
-        try:
-            directory.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            self.last_error = (
-                f"Cannot use the destination folder {directory}: {exc.strerror or exc}"
-            )
-            self._print(f"[red]{self.last_error}[/red]")
-            DownloadContext.clear()
-            return False
 
         # Use a fresh pre-analysis (ANALYZING step) when available to avoid a
         # second network probe; otherwise probe here as before.  A FAILED probe
@@ -2291,6 +2277,22 @@ class DownloadController:
             self._timeline.mark("done")
             self._log_timeline(url, "already-complete")
             return True
+
+        # The destination folder is created only now, immediately before the
+        # first byte can be written.  A probe that fails, a security rejection
+        # or a cancellation must not leave an empty category folder behind.
+        # An unusable destination must fail this download, not raise out of it:
+        # ``mkdir`` raises NotADirectoryError when a path component is a file,
+        # PermissionError for a read-only folder, and OSError for a bad drive.
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self.last_error = (
+                f"Cannot use the destination folder {directory}: {exc.strerror or exc}"
+            )
+            self._print(f"[red]{self.last_error}[/red]")
+            DownloadContext.clear()
+            return False
 
         # The transfer request is about to be issued.  Report CONNECTING rather
         # than DOWNLOADING: no body byte exists yet, and the task stays in

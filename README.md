@@ -6,7 +6,7 @@
 
 **A multi-threaded download manager for Windows and Android — start, queue, schedule, organize, see through and verify your downloads.**
 
-<img alt="Windows 1.4.8" src="https://img.shields.io/badge/Windows-1.4.8-2563eb">
+<img alt="Windows 1.4.9" src="https://img.shields.io/badge/Windows-1.4.9-2563eb">
 <img alt="Android 1.1.2" src="https://img.shields.io/badge/Android-1.1.2-16a34a">
 <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-f59e0b">
 <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-lightgrey">
@@ -36,7 +36,7 @@ The value is simple: **copy a link → hand it to N13 → N13 handles the rest**
 
 | | Windows desktop | Android |
 |---|---|---|
-| Version | **1.4.8** | **1.1.5** (versionCode 7) |
+| Version | **1.4.9** | **1.1.5** (versionCode 7) |
 | Interface | WebView GUI + terminal UI | Jetpack Compose UI |
 | Minimum OS | Windows 10 1809 (build 17763) or Windows 11 — x64 | Android 8.0 (API 26) |
 | Engine | Python (`core/`) | Kotlin + OkHttp (`data/engine/`) |
@@ -494,13 +494,14 @@ The version is set in `android/app/build.gradle.kts` (`versionCode` / `versionNa
 
 | Track | State |
 |---|---|
-| Windows desktop | **Stable** - v1.4.8; per-download start/end scheduling, optional shutdown after all applicable downloads, and a tighter Downloads workspace |
+| Windows desktop | **Stable** - v1.4.9; cleaner incomplete-download cleanup, correct re-download after cancel/remove, sturdier crash recovery, and no duplicated category folders |
 | Android | **Early / active** — v1.1.2; the first two published APKs (1.1.0, 1.1.1) were unsigned and could not be installed, and the release pipeline now refuses to produce an unsigned artifact |
 
 Recent desktop releases:
 
 | Version | Theme |
 |---|---|
+| **1.4.9** | Better cleanup of incomplete downloads, correct re-download after cancellation or removal, improved recovery and temporary-file handling, and a fix for duplicated category folder names |
 | **1.4.8** | Per-download start/end scheduling, optional automatic Windows shutdown after all applicable downloads finish, and a compact Downloads workspace |
 | **1.4.3** | No console flash when the extension launches N13, plus engine hardening: bounded startup, honest byte-range probing, smooth monotonic progress |
 | **1.4.2** | Download-engine hardening: SSRF-safe redirects, honest byte-range probing, single-stream fallback for servers that ignore ranges, exact-length part merge, `Retry-After` support |
