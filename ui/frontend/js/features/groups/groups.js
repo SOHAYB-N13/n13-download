@@ -37,23 +37,62 @@ const Groups = {
     const tabs = Utils.$id("grpTabs");
     if (!tabs) return;
 
+    const trigger = Utils.$id("dlGroupTrigger");
+    const menu = Utils.$id("dlGroupMenu");
+    const picker = Utils.$id("dlGroupPicker");
+    const closePicker = () => {
+      if (menu) menu.hidden = true;
+      if (trigger) trigger.setAttribute("aria-expanded", "false");
+      if (picker) picker.classList.remove("is-open");
+    };
+    if (trigger && menu) {
+      trigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        // Only one popover is allowed at a time.
+        const qMenu = Utils.$id("dlQueueMenu");
+        if (qMenu && !qMenu.hidden) {
+          qMenu.hidden = true;
+          Utils.$id("dlQueueMenuBtn")?.setAttribute("aria-expanded", "false");
+          Utils.$id("dlQueueMenuBtn")?.closest(".dl-menu-wrap")?.classList.remove("is-open");
+        }
+        const open = menu.hidden;
+        menu.hidden = !open;
+        trigger.setAttribute("aria-expanded", String(open));
+        if (picker) picker.classList.toggle("is-open", open);
+      });
+      document.addEventListener("pointerdown", (e) => {
+        const el = e.target && e.target.closest ? e.target : null;
+        if (!el || !el.closest("#dlGroupPicker")) closePicker();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closePicker();
+      });
+    }
+
     // Delegated: `paint()` rebuilds the tabs, so binding to a tab would bind to
     // an element that no longer exists one refresh later.
     tabs.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-group]");
-      if (tab) this.setActive(tab.dataset.group);
+      if (tab) {
+        this.setActive(tab.dataset.group);
+        closePicker();
+      }
     });
     tabs.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
       const list = Utils.$qa("[data-group]", tabs);
       const i = list.indexOf(document.activeElement);
       if (i === -1) return;
       e.preventDefault();
-      const next = list[(i + (e.key === "ArrowRight" ? 1 : list.length - 1)) % list.length];
+      const forward = e.key === "ArrowRight" || e.key === "ArrowDown";
+      const next = list[(i + (forward ? 1 : list.length - 1)) % list.length];
       next.focus();
     });
 
-    Utils.$id("grpNew")?.addEventListener("click", () => this.create());
+    Utils.$id("grpNew")?.addEventListener("click", () => {
+      closePicker();
+      this.create();
+    });
     Utils.$id("grpHead")?.addEventListener("click", (e) => {
       const btn = e.target.closest("button");
       const project = this.current();
@@ -205,6 +244,13 @@ const Groups = {
     } else {
       head.hidden = true;
       head.innerHTML = "";
+    }
+
+    const value = Utils.$id("dlGroupValue");
+    if (value) {
+      value.textContent = project
+        ? GroupsModel.displayName(project.name, project.is_default, t)
+        : t("groups.all_groups");
     }
 
     this._sig = this._signature(projects, activeId);

@@ -78,6 +78,7 @@ const VisualFX = {
   sparkline(canvas, { points = 48, stroke = "var(--accent)", fill = true } = {}) {
     const data = new Array(points).fill(0);
     let peak = 1;
+    let strokeToken = stroke;
     const draw = () => {
       const dpr = window.devicePixelRatio || 1;
       const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -91,7 +92,7 @@ const VisualFX = {
       const xy = data.map((v, i) => [i * step, h - 3 - (v / maxV) * (h - 8)]);
 
       const style = getComputedStyle(canvas);
-      const lineColor = stroke.startsWith("var") ? style.getPropertyValue(stroke.slice(4, -1).trim()) || "#3B82F6" : stroke;
+      const lineColor = strokeToken.startsWith("var") ? style.getPropertyValue(strokeToken.slice(4, -1).trim()) || "#3B82F6" : strokeToken;
 
       ctx.beginPath();
       ctx.moveTo(xy[0][0], xy[0][1]);
@@ -137,6 +138,11 @@ const VisualFX = {
         draw();
       },
       redraw: draw,
+      setStroke(next) {
+        if (!next || next === strokeToken) return;
+        strokeToken = next;
+        draw();
+      },
     };
   },
 

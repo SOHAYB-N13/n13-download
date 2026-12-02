@@ -297,13 +297,24 @@ const DownloadsActions = {
 
   /** Page-level toolbar bindings (chips, sort, bulk buttons, queue strip). */
   bindPage(app) {
-    Utils.$qa("#filterChips .chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        Utils.syncChipGroup("#filterChips .chip", chip);
-        app.state.filter = chip.dataset.filter;
-        app._renderDownloads(true);
+    const applyFilter = (value) => {
+      const next = value || "all";
+      app.state.filter = next;
+      const sel = Utils.$id("stateFilterSelect");
+      if (sel) sel.value = next;
+      app._renderDownloads(true);
+    };
+
+    // Summary cards are the quick status filters.  The compact "All states"
+    // dropdown covers All + Queued (and mirrors card selections).
+    Utils.$qa("#dlSummary [data-sum-filter]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const f = card.dataset.sumFilter;
+        applyFilter(app.state.filter === f ? "all" : f);
       });
     });
+    const stateSel = Utils.$id("stateFilterSelect");
+    if (stateSel) stateSel.addEventListener("change", () => applyFilter(stateSel.value));
 
     const sortSel = Utils.$id("sortSelect");
     sortSel.addEventListener("change", () => {
@@ -312,6 +323,55 @@ const DownloadsActions = {
       app.state.sortDir = +dir;
       app._renderDownloads(true);
     });
+
+    // Queue actions live in one compact menu, not as three permanent icons.
+    const queueBtn = Utils.$id("dlQueueMenuBtn");
+    const queueMenu = Utils.$id("dlQueueMenu");
+    if (queueBtn && queueMenu) {
+      const close = () => {
+        queueMenu.hidden = true;
+        queueBtn.setAttribute("aria-expanded", "false");
+        queueBtn.closest(".dl-menu-wrap")?.classList.remove("is-open");
+      };
+      queueBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        // Only one popover is allowed at a time.
+        const groupMenu = Utils.$id("dlGroupMenu");
+        if (groupMenu && !groupMenu.hidden) {
+          groupMenu.hidden = true;
+          Utils.$id("dlGroupTrigger")?.setAttribute("aria-expanded", "false");
+          Utils.$id("dlGroupPicker")?.classList.remove("is-open");
+        }
+        const open = queueMenu.hidden;
+        queueMenu.hidden = !open;
+        queueBtn.setAttribute("aria-expanded", String(open));
+        queueBtn.closest(".dl-menu-wrap")?.classList.toggle("is-open", open);
+      });
+      queueMenu.addEventListener("click", (e) => {
+        if (e.target.closest("button")) close();
+      });
+      document.addEventListener("pointerdown", (e) => {
+        const el = e.target && e.target.closest ? e.target : null;
+        if (!el || !el.closest(".dl-menu-wrap")) close();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") close();
+      });
+    }
+
+    // Contextual bulk-action bar.
+    const selectAll = Utils.$id("dlSelectAll");
+    if (selectAll) selectAll.addEventListener("change", () => app._bulkSelectAll(selectAll.checked));
+    const bulkMap = {
+      dlBulkResume: "resume", dlBulkPause: "pause",
+      dlBulkCancel: "cancel", dlBulkRemove: "remove",
+    };
+    Object.entries(bulkMap).forEach(([id, kind]) => {
+      const el = Utils.$id(id);
+      if (el) el.addEventListener("click", () => app._bulkRun(kind));
+    });
+    Utils.$id("dlBulkClearCompleted")?.addEventListener("click", () => app._bulkClear("completed"));
+    Utils.$id("dlBulkClearFailed")?.addEventListener("click", () => app._bulkClear("failed"));
 
     // "Pause everything" / "Resume everything" are the *whole-queue* actions:
     // they close/open the queue gate AND pause/resume every download.  Pausing

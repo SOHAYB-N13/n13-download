@@ -113,27 +113,37 @@ const DownloadRowUI = {
     const pctText = task.total > 0 ? pct.toFixed(0) + "%" : "—";
 
     row.innerHTML = `
-      <div class="dl-ico" data-type="${Utils.fileType(name)}">${Utils.fileIcon(name, 19)}</div>
+      <button class="dl-check" type="button" data-act="select" role="checkbox" aria-checked="false"
+        aria-label="${Utils.escapeHtml(I18N.fmt("act.select_for", { name }, "Select {name}"))}">
+        ${Utils.icon("check", 12)}
+      </button>
+      <div class="dl-ico" data-type="${Utils.fileType(name)}">${Utils.fileIcon(name, 20)}</div>
       <div class="dl-main">
         <div class="dl-name" title="${Utils.escapeHtml(name)}">${Utils.escapeHtml(name)}</div>
         <div class="dl-sub" title="${Utils.escapeHtml(task.url)}">${Utils.escapeHtml(Utils.hostOf(task.url))}<span class="dl-smart">${task.smart_status ? I18N.fmt("fmt.smart_connections", { status: task.smart_status }) : ""}</span></div>
       </div>
       <div class="dl-progress">
-        <span class="dl-time dl-elapsed">${Utils.formatDuration(elapsedMs / 1000)}</span>
-        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"
-             aria-valuenow="${pct.toFixed(0)}" aria-valuetext="${Utils.escapeHtml(pctText)}"
-             aria-label="${Utils.escapeHtml(I18N.fmt("col.progress_for", { name }, "Progress for {name}"))}">
-          <div class="progress-fill p-${stCls}" style="width:${pct}%"></div>
+        <div class="dl-bar-row">
+          <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+               aria-valuenow="${pct.toFixed(0)}" aria-valuetext="${Utils.escapeHtml(pctText)}"
+               aria-label="${Utils.escapeHtml(I18N.fmt("col.progress_for", { name }, "Progress for {name}"))}">
+            <div class="progress-fill p-${stCls}" style="width:${pct}%"></div>
+          </div>
           <span class="dl-pct">${pctText}</span>
         </div>
-        <span class="dl-time dl-eta">${this._etaText(task)}</span>
+        <div class="dl-progress-meta">
+          <span class="dl-cell dl-size" title="${Utils.escapeHtml(I18N.fmt("dlg.size_detail", { done, total, left: remaining }, `${done} of ${total} · ${remaining} left`))}">
+            <span class="dl-cell-main">${done}<span class="dl-cell-dim"> / ${total}</span></span>
+          </span>
+          <span class="dl-time dl-elapsed">${Utils.formatDuration(elapsedMs / 1000)}</span>
+          <span class="dl-time dl-eta">${this._etaText(task)}</span>
+          ${this._connHtml(task)}
+        </div>
       </div>
-      <div class="dl-cell dl-size" title="${Utils.escapeHtml(I18N.fmt("dlg.size_detail", { done, total, left: remaining }, `${done} of ${total} · ${remaining} left`))}">
-        <span class="dl-cell-main">${done}<span class="dl-cell-dim"> / ${total}</span></span>
+      <div class="dl-metrics">
+        <div class="dl-cell dl-speed">${this._speedHtml(task)}</div>
+        <div class="dl-status">${this._badge(task)}${task.error ? `<span class="dl-err" title="${Utils.escapeHtml(task.error)}">${Utils.icon("info", 13)}</span>` : ""}</div>
       </div>
-      <div class="dl-cell dl-speed">${this._speedHtml(task)}</div>
-      ${this._connHtml(task)}
-      <div class="dl-status">${this._badge(task)}${task.error ? `<span class="dl-err" title="${Utils.escapeHtml(task.error)}">${Utils.icon("info", 13)}</span>` : ""}</div>
       <div class="dl-actions">${this._rowActions(task)}</div>`;
 
     this._wireRow(row, task, cb);
@@ -149,7 +159,13 @@ const DownloadRowUI = {
         return;
       }
       const act = btn.dataset.act;
-      if (act === "pause") cb.onPause(task.id);
+      if (act === "select") {
+        e.preventDefault();
+        if (cb && typeof cb.onRowSelect === "function") {
+          cb.onRowSelect(task.id, { ctrlKey: true, metaKey: false, shiftKey: false });
+        }
+      }
+      else if (act === "pause") cb.onPause(task.id);
       else if (act === "resume") cb.onResume(task.id);
       else if (act === "start") cb.onStart(task.id);
       else if (act === "cancel") cb.onCancel(task.id);

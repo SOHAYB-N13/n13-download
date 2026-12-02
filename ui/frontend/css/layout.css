@@ -205,36 +205,110 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
 }
 
 .side-speed {
+  --speed-graph: var(--text-3);
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   margin: 0 0 10px;
-  padding: 11px 12px;
+  padding: 11px 12px 10px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: var(--bg-card);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--bg-card) 88%, transparent), color-mix(in srgb, var(--bg-secondary) 72%, transparent));
   white-space: nowrap;
   overflow: hidden;
+  cursor: pointer;
+  transition: border-color var(--dur-2), background var(--dur-2), box-shadow var(--dur-2);
 }
-.side-speed-pulse {
+.side-speed:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+.side-speed:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.side-speed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.side-speed-live {
+  flex: none;
   width: 8px;
   height: 8px;
-  flex: none;
   border-radius: 50%;
+  background: var(--text-3);
+  transition: background var(--dur-2), box-shadow var(--dur-2);
+}
+.side-speed-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.15; }
+.side-speed-val {
+  font-size: 18px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.side-speed-lbl { font-size: 10.5px; color: var(--text-3); letter-spacing: 0.02em; }
+.side-speed-state {
+  margin-inline-start: auto;
+  flex: none;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--bg-active);
+  color: var(--text-3);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  transition: color var(--dur-2), background var(--dur-2);
+}
+.side-speed-spark {
+  display: block;
+  width: 100%;
+  height: 30px;
+  flex: none;
+  color: var(--speed-graph);
+}
+.side-speed-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 10px;
+}
+.side-speed-meta-item { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+.side-speed-meta-item .ico { width: 11px; height: 11px; flex: none; opacity: 0.8; }
+.side-speed-meta-item b {
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-speed-limit[hidden] { display: none; }
+.side-speed-compact { display: none; }
+
+/* Active transfer: the monitor is unmistakably live, without heavy motion. */
+.side-speed[data-state="live"] { --speed-graph: var(--accent); border-color: color-mix(in srgb, var(--accent) 26%, var(--border)); }
+.side-speed[data-state="live"] .side-speed-live {
   background: var(--success);
   box-shadow: 0 0 0 0 var(--success-soft);
-  animation: pulse 2.4s infinite;
+  animation: pulse 2.2s infinite;
 }
-.side-speed-text { display: flex; flex-direction: column; line-height: 1.25; transition: opacity var(--dur-2); }
-.side-speed-val { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.side-speed-lbl { font-size: 11px; color: var(--text-3); }
+.side-speed[data-state="live"] .side-speed-state { color: var(--success); background: var(--success-soft); }
+
+/* Paused gate: the queue is intentionally held, not silently idle. */
+.side-speed[data-state="paused"] { --speed-graph: var(--warning); }
+.side-speed[data-state="paused"] .side-speed-live { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-soft); }
+.side-speed[data-state="paused"] .side-speed-state { color: var(--warning); background: var(--warning-soft); }
+
+/* Idle: no live animation and a neutral graph. */
+.side-speed[data-state="idle"] .side-speed-live { background: var(--text-3); box-shadow: none; }
+.side-speed[data-state="idle"] .side-speed-state { color: var(--text-3); background: var(--bg-active); }
 
 /* Collapsed */
 body.sidebar-collapsed #sidebar { width: var(--sidebar-w-min); }
 body.sidebar-collapsed .brand { justify-content: center; padding-left: 0; padding-right: 0; }
 body.sidebar-collapsed .brand-text,
-body.sidebar-collapsed .nav-label,
-body.sidebar-collapsed .side-speed-text { opacity: 0; pointer-events: none; width: 0; }
+body.sidebar-collapsed .nav-label { opacity: 0; pointer-events: none; width: 0; }
 body.sidebar-collapsed .nav-item { justify-content: center; padding: 0; gap: 0; }
 /* The rail flattens the hierarchy: parent headers are redundant at icon
    width, so every page stays one click away exactly as before. */
@@ -260,7 +334,28 @@ body.sidebar-collapsed .nav-badge {
   font-size: 9.5px;
   padding: 0 4px;
 }
-body.sidebar-collapsed .side-speed { justify-content: center; padding: 11px 0; }
+body.sidebar-collapsed .side-speed {
+  align-items: center;
+  gap: 5px;
+  padding: 8px 6px 7px;
+}
+body.sidebar-collapsed .side-speed-head { justify-content: center; gap: 4px; }
+body.sidebar-collapsed .side-speed-main,
+body.sidebar-collapsed .side-speed-state,
+body.sidebar-collapsed .side-speed-meta { display: none; }
+body.sidebar-collapsed .side-speed-live { width: 6px; height: 6px; }
+body.sidebar-collapsed .side-speed-spark { height: 22px; }
+body.sidebar-collapsed .side-speed-compact {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: 9.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
 body.sidebar-collapsed .nav-indicator { left: 4px; }
 
 /* ── 7. Titlebar ───────────────────────────────────────────────────────── */

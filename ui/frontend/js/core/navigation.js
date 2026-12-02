@@ -48,6 +48,17 @@ const Nav = {
     });
 
     Utils.$id("sidebarToggle")?.addEventListener("click", () => app.toggleSidebar());
+
+    // The speed monitor is primarily a readout, but it doubles as a shortcut
+    // back to the live Downloads workspace.
+    const speed = Utils.$id("sideSpeed");
+    if (speed) {
+      const open = () => { if (app.state.page !== "downloads") app.navigate("downloads"); };
+      speed.addEventListener("click", open);
+      speed.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+      });
+    }
   },
 
   isGroupOpen(group) {
@@ -100,6 +111,7 @@ const Nav = {
   navigate(app, page) {
     if (!app.pages[page]) return;
     app.state.page = page;
+    document.body.dataset.page = page;
     Utils.$qa(".page").forEach((p) => p.classList.remove("active"));
     const target = Utils.$id("page-" + page);
     if (target) {

@@ -91,6 +91,7 @@ const Events = {
     } else if (evt.type === "browser_url") {
       // Proof the extension is installed and paired with our live server.
       app.state.extLastSeen = Date.now();
+      app.state.serverStatusError = false;
       app._renderExtPill();
       Components.toast(I18N.t("toast.link_captured", "Link captured"), I18N.t("toast.link_captured_msg", "Received from browser extension"), "info");
       app.openNewDownload(evt.url);

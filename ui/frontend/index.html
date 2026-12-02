@@ -22,7 +22,7 @@ try {
 </script>
 <link rel="stylesheet" href="css/main.css">
 </head>
-<body>
+<body data-page="downloads">
 
 <!-- Ambient background glow -->
 <div class="ambient" aria-hidden="true"></div>
@@ -56,22 +56,22 @@ try {
               <span class="nav-label" data-i18n="nav.downloads">Downloads</span>
               <span class="nav-badge" id="navBadge" hidden>0</span>
             </button>
+            <button class="nav-item" data-page="history" data-i18n-tip="nav.history">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 12a8.4 8.4 0 1 0 2.4-5.9L3.5 8.5"/><path d="M3.5 3.5v5h5"/><path d="M12 7.5V12l3.2 1.9"/></svg>
+              <span class="nav-label" data-i18n="nav.history">History</span>
+            </button>
+            <button class="nav-item" data-page="batch" data-i18n-tip="nav.batch">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.2 8.5 4.6-8.5 4.6L3.5 7.8 12 3.2Z"/><path d="m4.5 12.2 7.5 4 7.5-4"/><path d="m4.5 16.2 7.5 4 7.5-4"/></svg>
+              <span class="nav-label" data-i18n="nav.batch">Batch Download</span>
+            </button>
             <button class="nav-item" data-page="queue" data-i18n-tip="nav.queue">
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9"/><path d="M4 12h9"/><path d="M4 18h9"/><path d="M17.5 8v7"/><path d="m14.5 12 3 3 3-3"/></svg>
               <span class="nav-label" data-i18n="nav.queue">Queue</span>
               <span class="nav-badge" id="queueBadge" hidden>0</span>
             </button>
-            <button class="nav-item" data-page="history" data-i18n-tip="nav.history">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 12a8.4 8.4 0 1 0 2.4-5.9L3.5 8.5"/><path d="M3.5 3.5v5h5"/><path d="M12 7.5V12l3.2 1.9"/></svg>
-              <span class="nav-label" data-i18n="nav.history">History</span>
-            </button>
             <button class="nav-item" data-page="dashboard" data-i18n-tip="nav.dashboard">
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>
               <span class="nav-label" data-i18n="nav.dashboard">Dashboard</span>
-            </button>
-            <button class="nav-item" data-page="batch" data-i18n-tip="nav.batch">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.2 8.5 4.6-8.5 4.6L3.5 7.8 12 3.2Z"/><path d="m4.5 12.2 7.5 4 7.5-4"/><path d="m4.5 16.2 7.5 4 7.5-4"/></svg>
-              <span class="nav-label" data-i18n="nav.batch">Batch Download</span>
             </button>
           </div>
         </div>
@@ -105,12 +105,36 @@ try {
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8c.6 0 1 .4 1.1 1l.3 1.5c.5.2 1 .5 1.5.8l1.4-.6c.6-.2 1.2 0 1.5.5l1 1.7c.3.5.2 1.2-.2 1.6l-1.2 1.1c.1.5.1.9.1 1.4s0 1-.1 1.4l1.2 1.1c.4.4.5 1 .2 1.6l-1 1.7c.3.5-1 .7-1.5.5l-1.4-.6c-.5.3-1 .6-1.5.8l-.3 1.5c-.1.6-.6 1-1.1 1h-2c-.6 0-1-.4-1.1-1l-.3-1.5a7 7 0 0 1-1.5-.8l-1.4.6c-.6.2-1.2 0-1.5-.5l-1-1.7a1.2 1.2 0 0 1 .2-1.6l1.2-1.1a7.3 7.3 0 0 1 0-2.8L5.2 9.3a1.2 1.2 0 0 1-.2-1.6l1-1.7c.3-.5 1-.7 1.5-.5l1.4.6c.5-.3 1-.6 1.5-.8l.3-1.5c.1-.6.6-1 1.1-1h2Z"/></svg>
         <span class="nav-label" data-i18n="nav.settings">Settings</span>
       </button>
-      <div class="side-speed" data-i18n-tip="sidebar.speed_tooltip">
-        <span class="side-speed-pulse" aria-hidden="true"></span>
-        <div class="side-speed-text">
-          <span class="side-speed-val" id="sidebarSpeedVal">0 B/s</span>
-          <span class="side-speed-lbl" data-i18n="sidebar.total_speed">Total speed</span>
+      <div class="side-speed" id="sideSpeed" role="button" tabindex="0" data-state="idle"
+           data-i18n-tip="sidebar.speed_tooltip" data-i18n-aria-label="speed.open">
+        <div class="side-speed-head">
+          <span class="side-speed-live" aria-hidden="true"></span>
+          <div class="side-speed-main">
+            <span class="side-speed-val" id="sidebarSpeedVal">0 B/s</span>
+            <span class="side-speed-lbl" data-i18n="sidebar.total_speed">Total speed</span>
+          </div>
+          <span class="side-speed-state" id="sideSpeedState" data-i18n="speed.idle">Idle</span>
         </div>
+        <canvas class="side-speed-spark" id="sideSpeedSpark" aria-hidden="true"></canvas>
+        <div class="side-speed-meta">
+          <span class="side-speed-meta-item" data-i18n-tip="speed.active_tip">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 0 1 17 0"/><path d="M12 12v4.5"/><path d="m9 14.5 3 3 3-3"/></svg>
+            <b id="sidebarActiveCount">0</b>
+          </span>
+          <span class="side-speed-meta-item" data-i18n-tip="speed.session_tip">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg>
+            <b id="sidebarSessionData">0 B</b>
+          </span>
+          <span class="side-speed-meta-item" data-i18n-tip="speed.peak_tip">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 16.5 5-6 4 3 3.5-5 4.5 3"/><path d="M18 5.5h2.5V8"/></svg>
+            <b id="sidebarPeakSpeed">0 B/s</b>
+          </span>
+          <span class="side-speed-meta-item side-speed-limit" id="sidebarLimitItem" data-i18n-tip="speed.limit_tip" hidden>
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4"/><circle cx="12" cy="12" r="3.4"/></svg>
+            <b id="sidebarSpeedLimit">-</b>
+          </span>
+        </div>
+        <span class="side-speed-compact" id="sidebarSpeedCompact">0</span>
       </div>
     </div>
   </aside>
@@ -308,100 +332,163 @@ try {
 
       <!-- ── Downloads ─────────────────────────────────────────────── -->
       <section class="page active" id="page-downloads" aria-label="Downloads" data-i18n-aria-label="nav.downloads">
-        <!-- Download groups: the tab strip that scopes this whole workspace.
-             `[ + ] [ All ] [ TV Series ] [ GTA V ] …` — switching a tab only
-             re-filters the list below; there is no separate page for a group.
-             The "+" stays available even before the first group exists (it is
-             now the only group-creation entry point); the tab row fills in as
-             groups are created.  Rendered by js/features/groups/groups.js. -->
-        <div class="grp-strip" id="grpStrip" hidden>
-          <button class="grp-add" id="grpNew" type="button"
-                  data-i18n-tip="groups.new" data-i18n-aria-label="groups.new">
-            <svg class="ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+        <!-- Summary cards: real counts from the current group, updated by
+             DownloadsView.updateCounts(). Clicking one applies its filter. -->
+        <div class="dl-summary" id="dlSummary" role="group" aria-label="Download summary" data-i18n-aria-label="landmark.download_summary">
+          <button class="dl-sumcard is-active" type="button" data-sum-filter="active" aria-pressed="false">
+            <span class="dl-sum-ico sum-active" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11"/><path d="m7.5 10 4.5 4.5L16.5 10"/><path d="M4.5 20.5h15"/></svg>
+            </span>
+            <span class="dl-sum-copy"><strong id="dlSumActive">0</strong><span data-i18n="filter.active">Active</span></span>
+            <span class="dl-sum-bars" id="dlSumActiveBars" aria-hidden="true"></span>
+            <span class="dl-sum-meter" aria-hidden="true"><i id="dlSumActiveBar"></i></span>
           </button>
-          <div class="grp-tabs" id="grpTabs" role="group" aria-label="Download groups" data-i18n-aria-label="landmark.download_groups"></div>
+          <button class="dl-sumcard" type="button" data-sum-filter="completed" aria-pressed="false">
+            <span class="dl-sum-ico sum-completed" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+            </span>
+            <span class="dl-sum-copy"><strong id="dlSumCompleted">0</strong><span data-i18n="filter.completed">Completed</span></span>
+            <span class="dl-sum-bars" id="dlSumCompletedBars" aria-hidden="true"></span>
+            <span class="dl-sum-meter" aria-hidden="true"><i id="dlSumCompletedBar"></i></span>
+          </button>
+          <button class="dl-sumcard" type="button" data-sum-filter="paused" aria-pressed="false">
+            <span class="dl-sum-ico sum-paused" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8.5 5v14M15.5 5v14"/></svg>
+            </span>
+            <span class="dl-sum-copy"><strong id="dlSumPaused">0</strong><span data-i18n="filter.paused">Paused</span></span>
+            <span class="dl-sum-bars" id="dlSumPausedBars" aria-hidden="true"></span>
+            <span class="dl-sum-meter" aria-hidden="true"><i id="dlSumPausedBar"></i></span>
+          </button>
+          <button class="dl-sumcard" type="button" data-sum-filter="failed" aria-pressed="false">
+            <span class="dl-sum-ico sum-failed" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+            </span>
+            <span class="dl-sum-copy"><strong id="dlSumFailed">0</strong><span data-i18n="filter.failed">Failed</span></span>
+            <span class="dl-sum-bars" id="dlSumFailedBars" aria-hidden="true"></span>
+            <span class="dl-sum-meter" aria-hidden="true"><i id="dlSumFailedBar"></i></span>
+          </button>
         </div>
 
-        <!-- The open group's name, state, progress and settings.  Hidden on the
-             "All" tab, where there is no single group to describe. -->
-        <div class="grp-head" id="grpHead" hidden></div>
-
-        <div class="sched-panel" id="scheduledPanel" hidden></div>
-
-        <div class="dl-toolbar">
-          <div class="chips" id="filterChips" role="group" aria-label="Filter downloads" data-i18n-aria-label="landmark.filter_downloads">
-            <button class="chip active" aria-pressed="true" data-filter="all"><span data-i18n="filter.all">All</span> <span class="chip-n">0</span></button>
-            <button class="chip" aria-pressed="false" data-filter="active"><span data-i18n="filter.active">Active</span> <span class="chip-n">0</span></button>
-            <button class="chip" aria-pressed="false" data-filter="queued"><span data-i18n="filter.queued">Queued</span> <span class="chip-n">0</span></button>
-            <button class="chip" aria-pressed="false" data-filter="paused"><span data-i18n="filter.paused">Paused</span> <span class="chip-n">0</span></button>
-            <button class="chip" aria-pressed="false" data-filter="completed"><span data-i18n="filter.completed">Completed</span> <span class="chip-n">0</span></button>
-            <button class="chip" aria-pressed="false" data-filter="failed"><span data-i18n="filter.failed">Failed</span> <span class="chip-n">0</span></button>
+        <div class="dl-heading">
+          <div class="dl-heading-title">
+            <span class="dl-heading-icon" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11"/><path d="m7.5 10 4.5 4.5L16.5 10"/><path d="M4.5 20.5h15"/></svg>
+            </span>
+            <div>
+              <h1 data-i18n="nav.downloads">Downloads</h1>
+              <p data-i18n="dl.lead">Manage your downloads efficiently</p>
+            </div>
           </div>
-          <div class="dl-toolbar-right">
+          <div class="dl-heading-actions">
+            <div class="dl-picker dl-group-picker" id="dlGroupPicker">
+              <button class="dl-picker-btn" id="dlGroupTrigger" type="button"
+                      aria-haspopup="true" aria-expanded="false" data-i18n-tip="groups.label">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10.5Z"/></svg>
+                <strong id="dlGroupValue" data-i18n="groups.all_groups">All groups</strong>
+                <svg class="dl-picker-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="dl-picker-menu dl-group-menu" id="dlGroupMenu" hidden>
+                <div class="grp-strip" id="grpStrip" hidden>
+                  <button class="grp-add" id="grpNew" type="button"
+                          data-i18n-tip="groups.new" data-i18n-aria-label="groups.new">
+                    <svg class="ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                    <span class="grp-add-label" data-i18n="groups.new">New download group</span>
+                  </button>
+                  <div class="grp-tabs" id="grpTabs" role="group" aria-label="Download groups" data-i18n-aria-label="landmark.download_groups"></div>
+                </div>
+              </div>
+            </div>
+
+            <label class="sort-wrap dl-state-wrap" data-i18n-tip="filter.state">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16"/><path d="M7 12h10"/><path d="M10 17.5h4"/></svg>
+              <select id="stateFilterSelect" data-i18n-aria-label="filter.state">
+                <option value="all" selected data-i18n="filter.all_states">All states</option>
+                <option value="active" data-i18n="filter.active">Active</option>
+                <option value="queued" data-i18n="filter.queued">Queued</option>
+                <option value="paused" data-i18n="filter.paused">Paused</option>
+                <option value="completed" data-i18n="filter.completed">Completed</option>
+                <option value="failed" data-i18n="filter.failed">Failed</option>
+              </select>
+            </label>
+
             <label class="sort-wrap" data-i18n-tip="sort.label">
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5v15"/><path d="m3.5 8 3.5-3.5L10.5 8"/><path d="M17 19.5v-15"/><path d="m13.5 16 3.5 3.5 3.5-3.5"/></svg>
               <select id="sortSelect" data-i18n-aria-label="sort.label">
                 <option value="newest:-1" selected data-i18n="sort.newest">Newest first</option>
                 <option value="newest:1" data-i18n="sort.oldest">Oldest first</option>
                 <option value="queue:1" data-i18n="sort.queue">Queue order</option>
-                <option value="name:1" data-i18n="sort.name_az">Name A–Z</option>
-                <option value="name:-1" data-i18n="sort.name_za">Name Z–A</option>
+                <option value="name:1" data-i18n="sort.name_az">Name A-Z</option>
+                <option value="name:-1" data-i18n="sort.name_za">Name Z-A</option>
                 <option value="size:-1" data-i18n="sort.largest">Largest first</option>
                 <option value="size:1" data-i18n="sort.smallest">Smallest first</option>
                 <option value="progress:-1" data-i18n="sort.progress">Most complete</option>
                 <option value="speed:-1" data-i18n="sort.fastest">Fastest first</option>
               </select>
             </label>
-            <span class="tb-divider" aria-hidden="true"></span>
-            <button class="icon-btn" id="btnResumeAll" data-i18n-tip="queue.resume_everything_tip" data-i18n-aria-label="queue.resume_everything_tip">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11.2-7.2a1 1 0 0 0 0-1.7L9.1 4a1 1 0 0 0-1.6.8Z"/></svg>
-            </button>
-            <button class="icon-btn" id="btnPauseAll" data-i18n-tip="queue.pause_everything_tip" data-i18n-aria-label="queue.pause_everything_tip">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="4.5" width="3.6" height="15" rx="1.2"/><rect x="13.9" y="4.5" width="3.6" height="15" rx="1.2"/></svg>
-            </button>
-            <button class="icon-btn" id="btnClearFinished" data-i18n-tip="toast.list_cleared" data-i18n-aria-label="toast.list_cleared">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16"/><path d="M9 6.5v-2a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M19 6.5 18.1 19a2 2 0 0 1-2 1.9H7.9a2 2 0 0 1-2-1.9L5 6.5"/></svg>
-            </button>
+
+            <div class="dl-menu-wrap">
+              <button class="icon-btn" id="dlQueueMenuBtn" type="button"
+                      aria-haspopup="menu" aria-expanded="false"
+                      data-i18n-tip="queue.actions" data-i18n-aria-label="queue.actions">
+                <svg class="ico" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+              </button>
+              <div class="dl-picker-menu dl-queue-menu" id="dlQueueMenu" role="menu" hidden>
+                <button class="dl-menu-item" id="btnResumeAll" type="button" role="menuitem">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11.2-7.2a1 1 0 0 0 0-1.7L9.1 4a1 1 0 0 0-1.6.8Z"/></svg>
+                  <span data-i18n="queue.resume_all">Resume queue</span>
+                </button>
+                <button class="dl-menu-item" id="btnPauseAll" type="button" role="menuitem">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="4.5" width="3.6" height="15" rx="1.2"/><rect x="13.9" y="4.5" width="3.6" height="15" rx="1.2"/></svg>
+                  <span data-i18n="queue.pause_all">Pause queue</span>
+                </button>
+                <button class="dl-menu-item" id="btnClearFinished" type="button" role="menuitem">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16"/><path d="M9 6.5v-2a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M19 6.5 18.1 19a2 2 0 0 1-2 1.9H7.9a2 2 0 0 1-2-1.9L5 6.5"/></svg>
+                  <span data-i18n="queue.clear_finished">Clear finished</span>
+                </button>
+                <div class="dl-menu-sep" role="separator"></div>
+                <button class="dl-menu-item" id="dlBulkClearCompleted" type="button" role="menuitem">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+                  <span data-i18n="bulk.clear_completed">Clear completed</span>
+                </button>
+                <button class="dl-menu-item" id="dlBulkClearFailed" type="button" role="menuitem">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16"/><path d="M9 6.5v-2a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M19 6.5 18.1 19a2 2 0 0 1-2 1.9H7.9a2 2 0 0 1-2-1.9L5 6.5"/></svg>
+                  <span data-i18n="bulk.clear_failed">Clear failed</span>
+                </button>
+                <div class="dl-menu-sep" role="separator"></div>
+                <button class="dl-menu-item" id="qsRetryFailed" type="button" role="menuitem" hidden>
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 3.5v5h-5"/></svg>
+                  <span id="qsRetryLabel" data-i18n="queue.retry_failed">Retry failed</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
+        <!-- The open group's name, state, progress and settings. -->
+        <div class="grp-head" id="grpHead" hidden></div>
+
+        <div class="sched-panel" id="scheduledPanel" hidden></div>
+
+        <!-- Bulk actions. Only actions valid for the current selection are
+             enabled; clear-completed/clear-failed use the real row states. -->
         <!-- Queue summary: active / waiting / priority / scheduler -->
-        <div class="queue-strip" id="queueStrip" aria-label="Queue status" data-i18n-aria-label="landmark.queue_status">
-          <div class="qs-item">
-            <span class="qs-dot active" aria-hidden="true"></span>
-            <span class="qs-val" id="qsActive">0</span>
-            <span class="qs-lbl" data-i18n="queue.active">Active</span>
-          </div>
-          <div class="qs-item">
-            <span class="qs-dot waiting" aria-hidden="true"></span>
-            <span class="qs-val" id="qsWaiting">0</span>
-            <span class="qs-lbl" data-i18n="queue.waiting">Waiting</span>
-          </div>
-          <div class="qs-item">
-            <span class="qs-dot" aria-hidden="true"></span>
-            <span class="qs-val" id="qsSpeed">0 B/s</span>
-            <span class="qs-lbl" data-i18n="queue.bandwidth">Bandwidth</span>
-          </div>
-          <div class="qs-item" id="qsLimitWrap">
+        <div class="queue-strip" id="queueStrip" aria-label="Queue status" data-i18n-aria-label="landmark.queue_status" hidden>
+          <div class="qs-item" id="qsLimitWrap" hidden>
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4"/><circle cx="12" cy="12" r="3.4"/></svg>
             <span class="qs-lbl" data-i18n="queue.speed_limit">Global limit</span>
             <button class="qs-btn" id="qsLimitBtn" data-i18n-tip="queue.change_limit">Unlimited</button>
           </div>
-          <div class="qs-item" id="qsSchedWrap">
+          <div class="qs-item" id="qsSchedWrap" hidden>
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M8 3v4M16 3v4M3.5 10.5h17"/></svg>
             <span class="qs-lbl" data-i18n="queue.scheduler">Scheduler</span>
             <button class="qs-btn" id="qsSchedBtn" data-i18n-tip="queue.scheduler_tip">Off</button>
           </div>
-          <div class="qs-item" id="qsShutdownWrap">
+          <div class="qs-item" id="qsShutdownWrap" hidden>
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"/><path d="M6.3 6.2a8 8 0 1 0 11.4 0"/></svg>
             <span class="qs-lbl" data-i18n="queue.auto_shutdown">Auto shutdown</span>
             <button class="qs-btn" id="qsShutdownBtn" data-i18n-tip="queue.auto_shutdown_tip">Off</button>
           </div>
           <span class="qs-spacer"></span>
-          <button class="btn btn-ghost btn-sm" id="qsRetryFailed" hidden>
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 3.5v5h-5"/></svg>
-            <span id="qsRetryLabel" data-i18n="queue.retry_failed">Retry failed</span>
-          </button>
         </div>
 
         <!-- Queue gate — shown only while the queue is paused.  A paused queue
@@ -433,14 +520,33 @@ try {
         <!-- Category filter — rendered only when the list spans >1 category -->
         <div class="cat-strip" id="catStrip" role="group" aria-label="Filter by category" data-i18n-aria-label="landmark.filter_category" hidden></div>
 
-        <div class="dl-head" id="downloadHead" hidden>
-          <span class="h-name" data-i18n="col.name">Name</span>
-          <span data-i18n="col.progress">Progress</span>
-          <span class="c-size" data-i18n="col.size">Size</span>
-          <span class="c-speed" data-i18n="col.speed">Speed</span>
-          <span class="c-conn" data-i18n="col.connections">Conn.</span>
-          <span data-i18n="col.status">Status</span>
-          <span class="h-actions" aria-hidden="true"></span>
+        <div class="dl-bulkbar" id="dlBulkBar" role="toolbar" aria-label="Bulk actions" data-i18n-aria-label="landmark.bulk_actions" hidden>
+          <span class="dl-bulk-count"><b id="dlBulkCount">0</b> <span data-i18n="bulk.selected">selected</span></span>
+          <span class="dl-bulk-sep" aria-hidden="true"></span>
+          <button class="dl-bulk-btn" id="dlBulkResume" type="button">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11.2-7.2a1 1 0 0 0 0-1.7L9.1 4a1 1 0 0 0-1.6.8Z"/></svg>
+            <span data-i18n="act.resume">Resume</span>
+          </button>
+          <button class="dl-bulk-btn" id="dlBulkPause" type="button">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="4.5" width="3.6" height="15" rx="1.2"/><rect x="13.9" y="4.5" width="3.6" height="15" rx="1.2"/></svg>
+            <span data-i18n="act.pause">Pause</span>
+          </button>
+          <button class="dl-bulk-btn" id="dlBulkCancel" type="button">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+            <span data-i18n="act.cancel">Cancel</span>
+          </button>
+          <button class="dl-bulk-btn" id="dlBulkRemove" type="button">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16"/><path d="M9 6.5v-2a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M19 6.5 18.1 19a2 2 0 0 1-2 1.9H7.9a2 2 0 0 1-2-1.9L5 6.5"/></svg>
+            <span data-i18n="act.remove">Remove</span>
+          </button>
+        </div>
+
+
+        <div class="dl-head dl-select-head" id="downloadHead" hidden>
+          <label class="dl-selectall">
+            <input type="checkbox" id="dlSelectAll">
+            <span data-i18n="bulk.select_all">Select all</span>
+          </label>
         </div>
 
         <div class="dl-list" id="downloadList" role="listbox" aria-multiselectable="true" aria-label="Download list" data-i18n-aria-label="landmark.download_list"></div>
@@ -668,6 +774,31 @@ try {
         <div class="log-view" id="logList" aria-live="polite"></div>
       </section>
     </main>
+
+    <!-- Compact real-data status strip for the Downloads workspace. -->
+    <footer class="dl-statusbar" id="dlStatusBar" aria-label="Download status" data-i18n-aria-label="landmark.download_status">
+      <div class="dl-stat-ready" id="dlStatReady">
+        <span class="dl-stat-dot" aria-hidden="true"></span>
+        <span id="dlStatReadyText" data-i18n="status.ready">Ready</span>
+      </div>
+      <span class="dl-stat-sep" aria-hidden="true"></span>
+      <div class="dl-stat-line">
+        <strong id="dlStatCount">0</strong>
+        <span data-i18n="status.downloads">downloads</span>
+        <span class="dl-stat-mid" aria-hidden="true">·</span>
+        <strong id="dlStatSize">0 B</strong>
+        <span data-i18n="status.total">total</span>
+      </div>
+      <span class="dl-stat-spacer"></span>
+      <div class="dl-stat-item">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="1.6"/><path d="M10 3.5v2M14 3.5v2M10 18.5v2M14 18.5v2M3.5 10h2M3.5 14h2M18.5 10h2M18.5 14h2"/></svg>
+        <span>RAM</span><strong id="dlStatRam">-</strong>
+      </div>
+      <div class="dl-stat-item">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M7 20h10M12 16v4"/></svg>
+        <span data-i18n="status.disk">Disk</span><strong id="dlStatDisk">-</strong>
+      </div>
+    </footer>
 
     <!-- Selection action bar — appears whenever downloads are selected -->
     <div class="sel-bar" id="selBar" role="toolbar" aria-label="Download actions" data-i18n-aria-label="landmark.download_actions" hidden>

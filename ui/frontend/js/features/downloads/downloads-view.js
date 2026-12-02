@@ -46,7 +46,7 @@ const DownloadsView = {
     const empty = this.taskArray(app).length === 0;
     const page = Utils.$id("page-downloads");
     if (page) page.classList.toggle("is-empty", empty);
-    const toolbar = Utils.$q("#page-downloads .dl-toolbar");
+    const toolbar = Utils.$q("#page-downloads .dl-filters");
     if (toolbar) toolbar.hidden = empty;
     const strip = Utils.$id("queueStrip");
     if (strip) strip.hidden = empty;
@@ -459,13 +459,54 @@ const DownloadsView = {
     const all = this.groupTasks(app);
     const count = (states) => all.filter((t) => states.includes(t.state)).length;
     const set = (f, v) => { const el = Utils.$q(`#filterChips [data-filter="${f}"] .chip-n`); if (el) el.textContent = v; };
-    set("all", all.length);
-    set("active", count(["Downloading", "Analyzing", "Starting", "Merging", "Verifying", "Stopping"]));
-    set("queued", count(["Queued"]));
-    set("paused", count(["Paused"]));
-    set("completed", count(["Complete"]));
-    set("failed", count(["Failed", "Cancelled", "Stopped"]));
+    const counts = {
+      all: all.length,
+      active: count(["Downloading", "Analyzing", "Starting", "Merging", "Verifying", "Stopping"]),
+      queued: count(["Queued"]),
+      paused: count(["Paused"]),
+      completed: count(["Complete"]),
+      failed: count(["Failed", "Cancelled", "Stopped"]),
+    };
+    Object.entries(counts).forEach(([f, v]) => set(f, v));
+
+    // Summary cards read the same numbers as the filter chips.
+    const sum = (id, v) => { const el = Utils.$id(id); if (el) el.textContent = v; };
+    sum("dlSumActive", counts.active);
+    sum("dlSumCompleted", counts.completed);
+    sum("dlSumPaused", counts.paused);
+    sum("dlSumFailed", counts.failed);
+    const meter = (id, v) => {
+      const el = Utils.$id(id);
+      if (el) el.style.width = (v ? Math.max(6, Math.round((v / Math.max(all.length, 1)) * 100)) : 0) + "%";
+    };
+    meter("dlSumActiveBar", counts.active);
+    meter("dlSumCompletedBar", counts.completed);
+    meter("dlSumPausedBar", counts.paused);
+    meter("dlSumFailedBar", counts.failed);
+    const by = (states) => all.filter((t) => states.includes(t.state));
+    const bars = (id, list) => {
+      const host = Utils.$id(id);
+      if (!host) return;
+      host.innerHTML = list.slice(0, 8).map((t) => {
+        const pct = t.total > 0 ? Math.round((t.completed / t.total) * 100) : 0;
+        return `<i style="height:${Math.max(8, Math.min(100, pct))}%"></i>`;
+      }).join("");
+    };
+    bars("dlSumActiveBars", by(["Downloading", "Analyzing", "Starting", "Merging", "Verifying", "Stopping"]));
+    bars("dlSumCompletedBars", by(["Complete"]));
+    bars("dlSumPausedBars", by(["Paused"]));
+    bars("dlSumFailedBars", by(["Failed", "Cancelled", "Stopped"]));
+    Utils.$qa("#dlSummary [data-sum-filter]").forEach((btn) => {
+      const on = btn.dataset.sumFilter === app.state.filter;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    const stateSel = Utils.$id("stateFilterSelect");
+    if (stateSel && stateSel.value !== app.state.filter) stateSel.value = app.state.filter;
+
     app._renderQueueStrip();
+    this.syncBulkBar(app);
+    if (typeof app._renderStatusBar === "function") app._renderStatusBar();
   },
 
   // ── Selection (Windows File Explorer style) ─────────────────────────
@@ -529,6 +570,8 @@ const DownloadsView = {
       row.classList.toggle("sel", on);
       if (on) row.setAttribute("aria-selected", "true");
       else row.removeAttribute("aria-selected");
+      const box = row.querySelector(".dl-check");
+      if (box) box.setAttribute("aria-checked", String(on));
     });
     // Drop stale ids / anchor that are no longer in the current view.
     let pruned = false;
@@ -536,12 +579,72 @@ const DownloadsView = {
     if (pruned && !sel.size) app.state.selAnchor = null;
     if (app.state.selAnchor != null && !visible.has(app.state.selAnchor)) app.state.selAnchor = null;
     app._renderSelBar();
+    this.syncBulkBar(app);
   },
 
   clearSelection(app) {
     app.state.selectedIds.clear();
     app.state.selAnchor = null;
-    app._renderSelBar();
+    this.syncSelection(app);
+  },
+
+  /** Keep the persistent bulk-action bar in step with selection + row states. */
+  syncBulkBar(app) {
+    const sel = this.selectedTasks(app);
+    const hasState = (states) => sel.some((t) => states.includes(t.state));
+    const bar = Utils.$id("dlBulkBar");
+    if (bar) bar.hidden = sel.length === 0;
+    const count = Utils.$id("dlBulkCount");
+    if (count) count.textContent = sel.length;
+    const setDisabled = (id, off) => {
+      const el = Utils.$id(id);
+      if (el) el.disabled = !!off;
+    };
+    const ACTIVE = ["Downloading", "Analyzing", "Starting", "Merging", "Verifying"];
+    setDisabled("dlBulkResume", !hasState(["Paused"]));
+    setDisabled("dlBulkPause", !hasState(["Downloading"]));
+    setDisabled("dlBulkCancel", !hasState([...ACTIVE, "Paused", "Queued"]));
+    setDisabled("dlBulkRemove", sel.length === 0);
+
+    const all = this.groupTasks(app);
+    setDisabled("dlBulkClearCompleted", !all.some((t) => t.state === "Complete"));
+    setDisabled("dlBulkClearFailed", !all.some((t) => ["Failed", "Cancelled", "Stopped"].includes(t.state)));
+
+    const box = Utils.$id("dlSelectAll");
+    if (box) {
+      const visible = this.filteredTasks(app).map((t) => t.id);
+      const picked = visible.filter((id) => app.state.selectedIds.has(id)).length;
+      box.disabled = visible.length === 0;
+      box.checked = visible.length > 0 && picked === visible.length;
+      box.indeterminate = picked > 0 && picked < visible.length;
+    }
+  },
+
+  bulkSelectAll(app, on) {
+    const visible = this.filteredTasks(app).map((t) => t.id);
+    if (on) visible.forEach((id) => app.state.selectedIds.add(id));
+    else visible.forEach((id) => app.state.selectedIds.delete(id));
+    app.state.selAnchor = on ? (visible[0] || null) : null;
+    app._syncSelection();
+  },
+
+  bulkRun(app, kind) {
+    const sel = this.selectedTasks(app);
+    if (!sel.length) return;
+    const ids = (states) => sel.filter((t) => states.includes(t.state)).map((t) => t.id);
+    const ACTIVE = ["Downloading", "Analyzing", "Starting", "Merging", "Verifying"];
+    if (kind === "resume") app.rowCallbacks.onResume(ids(["Paused"]));
+    else if (kind === "pause") app.rowCallbacks.onPause(ids(["Downloading"]));
+    else if (kind === "cancel") app.rowCallbacks.onCancel(ids([...ACTIVE, "Paused", "Queued"]));
+    else if (kind === "remove") app.rowCallbacks.onRemove(sel.map((t) => t.id));
+  },
+
+  bulkClear(app, kind) {
+    const states = kind === "completed"
+      ? ["Complete"]
+      : ["Failed", "Cancelled", "Stopped"];
+    const ids = this.groupTasks(app).filter((t) => states.includes(t.state)).map((t) => t.id);
+    if (ids.length) app.rowCallbacks.onRemove(ids);
   },
 
   /**
@@ -696,6 +799,23 @@ const DownloadsView = {
       const lbl = Utils.$id("qsRetryLabel");
       if (lbl) lbl.textContent = `${I18N.t("queue.retry_failed", "Retry failed")} (${failed.length})`;
     }
+
+    // The strip is a place for *active* queue constraints, not a permanent
+    // row of "Unlimited / Off / Off".  Hide inactive items and the whole strip
+    // when there is nothing real to report.
+    const limitWrap = Utils.$id("qsLimitWrap");
+    if (limitWrap) limitWrap.hidden = !(limit > 0);
+    const schedOn = !!(app.state.settings && app.state.settings.scheduler_enabled);
+    const schedWrap = Utils.$id("qsSchedWrap");
+    if (schedWrap) schedWrap.hidden = !schedOn;
+    const as = app.state.autoShutdown;
+    const shutdownOn = as
+      ? (!!as.enabled && as.state !== "Disabled")
+      : !!(app.state.settings && app.state.settings.shutdown_when_done);
+    const shutWrap = Utils.$id("qsShutdownWrap");
+    if (shutWrap) shutWrap.hidden = !shutdownOn;
+    const hasContent = limit > 0 || schedOn || shutdownOn;
+    if (strip) strip.hidden = this.taskArray(app).length === 0 || !hasContent;
   },
 
   /** Quick global bandwidth-cap editor driven from the queue strip. */

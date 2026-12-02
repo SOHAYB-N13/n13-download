@@ -6,7 +6,7 @@
 
 **A multi-threaded download manager for Windows and Android — start, queue, schedule, organize, see through and verify your downloads.**
 
-<img alt="Windows 1.5.0" src="https://img.shields.io/badge/Windows-1.5.0-2563eb">
+<img alt="Windows 1.5.1" src="https://img.shields.io/badge/Windows-1.5.1-2563eb">
 <img alt="Android 1.1.2" src="https://img.shields.io/badge/Android-1.1.2-16a34a">
 <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-f59e0b">
 <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-lightgrey">
@@ -36,7 +36,7 @@ The value is simple: **copy a link → hand it to N13 → N13 handles the rest**
 
 | | Windows desktop | Android |
 |---|---|---|
-| Version | **1.5.0** | **1.1.5** (versionCode 7) |
+| Version | **1.5.1** | **1.1.5** (versionCode 7) |
 | Interface | WebView GUI + terminal UI | Jetpack Compose UI |
 | Minimum OS | Windows 10 1809 (build 17763) or Windows 11 — x64 | Android 8.0 (API 26) |
 | Engine | Python (`core/`) | Kotlin + OkHttp (`data/engine/`) |
@@ -494,13 +494,14 @@ The version is set in `android/app/build.gradle.kts` (`versionCode` / `versionNa
 
 | Track | State |
 |---|---|
-| Windows desktop | **Stable** - v1.5.0; refreshed Batch Download workspace, hierarchical sidebar with Downloads and Tools groups, plus the lifecycle cleanup, same-name re-download, recovery and category-folder fixes |
+| Windows desktop | **Stable** - v1.5.1; redesigned Downloads workspace, accurate extension connection status, modern speed monitor, and the Batch Download and sidebar improvements |
 | Android | **Early / active** — v1.1.2; the first two published APKs (1.1.0, 1.1.1) were unsigned and could not be installed, and the release pipeline now refuses to produce an unsigned artifact |
 
 Recent desktop releases:
 
 | Version | Theme |
 |---|---|
+| **1.5.1** | Redesigned Downloads workspace with real summary cards, consolidated filters and bulk actions, clearer rows and a compact status bar; accurate browser-extension status; modernized sidebar speed monitor; plus the Batch Download and hierarchical navigation refinements |
 | **1.5.0** | Refreshed Batch Download workspace with a themed group picker, hierarchical sidebar (Downloads and Tools groups, expanded by default), plus the incomplete-download cleanup, same-name re-download, recovery/temporary-file and category-folder fixes |
 | **1.4.9** | Better cleanup of incomplete downloads, correct re-download after cancellation or removal, improved recovery and temporary-file handling, and a fix for duplicated category folder names |
 | **1.4.8** | Per-download start/end scheduling, optional automatic Windows shutdown after all applicable downloads finish, and a compact Downloads workspace |

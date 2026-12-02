@@ -22,6 +22,11 @@ const App = {
     accent: "#EF4444",
     sidebarCollapsed: false,
     serverRunning: false,
+    // Set only while a status request is in flight; the pill uses it to show
+    // an honest checking state instead of guessing.
+    serverChecking: false,
+    // A failed bridge call is different from a live server that is stopped.
+    serverStatusError: false,
     // Timestamp of the last link received from the browser extension.  The
     // live server exposes no "extension installed" flag, so an actual capture
     // is the only honest proof of a working pairing.
@@ -78,6 +83,7 @@ const App = {
     // panels, the log view) decides whether to paint from this value, so it has
     // to agree with the markup from the very first frame.
     this.state.page = this._initialPage();
+    document.body.dataset.page = this.state.page;
     this.rowCallbacks = DownloadsActions.rowCallbacks(this);
     this._applyTheme();
     Components.initRipple();
@@ -194,7 +200,7 @@ const App = {
     // honest on the first paint (the event stream only reports changes).
     try { await Groups.load(); } catch {}
     this._syncProjectSelects();
-    try { await this._refreshServerStatus(); } catch {}
+    try { await this._refreshServerStatus({ quiet: false }); } catch {}
     this._renderDashboardLists();
     this._maybeCheckUpdates();
     await API.ready();
@@ -259,6 +265,8 @@ const App = {
     // The group strip is part of the Downloads workspace, so it is repainted
     // whenever the page is — its labels are translated text too.
     if (typeof Groups !== "undefined") Groups.paint();
+    this._renderExtPill();
+    this._renderSpeedMonitor();
   },
 
   // ══════════════════════════════════════════════════════════════════════
@@ -466,6 +474,11 @@ const App = {
   _onRowSelect(id, e) { DownloadsView.onRowSelect(this, id, e); },
   _syncSelection() { DownloadsView.syncSelection(this); },
   _clearSelection() { DownloadsView.clearSelection(this); },
+  _syncBulkBar() { DownloadsView.syncBulkBar(this); },
+  _bulkSelectAll(on) { DownloadsView.bulkSelectAll(this, on); },
+  _bulkRun(kind) { DownloadsView.bulkRun(this, kind); },
+  _bulkClear(kind) { DownloadsView.bulkClear(this, kind); },
+  _renderStatusBar(sys) { return this._paintStatusBar(sys); },
   _actionTargetIds(contextId) { return DownloadsView.actionTargetIds(this, contextId); },
   _asIds(x) { return DownloadsView.asIds(this, x); },
   async _forEachId(ids, fn) { return DownloadsView.forEachId(this, ids, fn); },
@@ -531,8 +544,10 @@ const App = {
     on("cmdPasteUrl", () => this.pasteFromClipboard());
     on("cmdBatch", () => this.navigate("batch"));
     on("extPill", () => {
-      // A connected extension has nothing to fix — jump to the Browser page
-      // so the user can manage it.  Otherwise start the guided setup.
+      // A connected extension opens its management page; a bridge error retries
+      // the status query; otherwise start the guided setup.
+      if (this.state.serverChecking) return;
+      if (this.state.serverStatusError) { this._refreshServerStatus({ quiet: false }); return; }
       if (this.state.extConnected) this.navigate("browser");
       else this._setupExtension();
     });
@@ -559,28 +574,47 @@ const App = {
       (Date.now() - this.state.extLastSeen) < this._EXT_FRESH_MS;
     const connected = running && fresh;
     this.state.extConnected = connected;
+    const checking = !!this.state.serverChecking;
+    const error = !!this.state.serverStatusError && !checking;
 
-    pill.classList.toggle("on", connected);
-    pill.classList.toggle("off", !connected);
+    pill.classList.toggle("on", connected && !checking && !error);
+    pill.classList.toggle("off", !connected && !checking && !error);
+    pill.classList.toggle("busy", checking);
+    pill.classList.toggle("error", error);
+    pill.setAttribute("aria-busy", String(checking));
 
     const title = Utils.$id("extPillTitle");
     const sub = Utils.$id("extPillSub");
     const act = Utils.$id("extPillAction");
     if (!title || !sub || !act) return;
 
-    if (connected) {
+    if (checking) {
+      title.textContent = I18N.t("browser.ext_checking", "Checking extension…");
+      sub.textContent = I18N.t("browser.ext_checking_sub", "Verifying the local connection");
+      act.textContent = I18N.t("browser.ext_checking_action", "Checking…");
+    } else if (error) {
+      title.textContent = I18N.t("browser.ext_error", "Extension status unavailable");
+      sub.textContent = I18N.t("browser.ext_error_sub", "The local bridge did not respond");
+      act.textContent = I18N.t("browser.ext_retry", "Retry");
+    } else if (connected) {
       title.textContent = I18N.t("browser.ext_on", "Extension connected");
-      sub.textContent = I18N.t("browser.ext_on_sub", "Right-click any link to send it to N13");
+      sub.textContent = I18N.fmt("browser.ext_last_seen", { age: this._extAgeText() }, "Last link received {age}");
       act.textContent = I18N.t("browser.manage", "Manage");
     } else if (running) {
       title.textContent = I18N.t("browser.ext_waiting", "Waiting for extension");
-      sub.textContent = I18N.t("browser.ext_waiting_sub", "Server is running — install the extension");
+      sub.textContent = I18N.t("browser.ext_waiting_sub", "Live server is ready — capture a link to confirm");
       act.textContent = I18N.t("browser.setup", "Set up");
     } else {
       title.textContent = I18N.t("browser.ext_off", "Extension not connected");
       sub.textContent = I18N.t("browser.ext_off_sub", "Click to set up");
       act.textContent = I18N.t("browser.setup", "Set up");
     }
+  },
+
+  _extAgeText() {
+    const ms = Date.now() - (this.state.extLastSeen || 0);
+    if (ms < 60_000) return I18N.t("ext.just_now", "just now");
+    return I18N.fmt("ext.minutes_ago", { n: Math.floor(ms / 60_000) }, "{n} min ago");
   },
 
   /** Start the live server and open the guided install flow. */
@@ -653,10 +687,10 @@ const App = {
         if (stats) this._renderStats(stats, sys || {});
         this._lastStats = stats;
       } catch {}
-      // Refresh the extension pill and queue strip roughly every 10s so a
-      // stale "connected" state decays even while the app sits idle.
+      // Refresh the extension/server state and queue strip roughly every 10s
+      // so a stale "connected" state decays even while the app sits idle.
       if (++tick % 5 === 0) {
-        this._renderExtPill();
+        this._refreshServerStatus();
         this._renderQueueStrip();
         // A group's derived state (a window opening, a slot freeing) changes
         // with no project mutation behind it, so it is re-read on the same
@@ -670,10 +704,19 @@ const App = {
 
   _startSparkline() {
     const canvas = Utils.$id("speedSpark");
-    if (!canvas) return;
-    this._spark = Components.sparkline(canvas);
+    if (canvas) this._spark = Components.sparkline(canvas);
+    const sideCanvas = Utils.$id("sideSpeedSpark");
+    this._sideSpark = sideCanvas ? Components.sparkline(sideCanvas, {
+      points: 40, stroke: "var(--accent)", fill: true,
+    }) : null;
+    this._peakSpeedBps = 0;
+    this._renderSpeedMonitor();
     setInterval(() => {
-      if (this._lastStats) this._spark.push(this._lastStats.total_speed_bps || 0);
+      // One bounded sample per second from the same live task snapshots the
+      // rest of the UI uses.  No second speed-measurement system.
+      const v = this._liveTotalSpeed();
+      if (this._spark) this._spark.push(v);
+      if (this._sideSpark) this._sideSpark.push(v);
     }, 1000);
   },
 
@@ -711,13 +754,85 @@ const App = {
         if (el && el.textContent !== String(val)) el.textContent = val;
       };
       set("stSpeed", Utils.formatSpeed(total));
-      const sb = Utils.$id("sidebarSpeedVal");
-      if (sb) sb.textContent = Utils.formatSpeed(total);
+      this._renderSpeedMonitor(total);
       if (this._lastStats) this._lastStats.total_speed_bps = total;
     }, 250);
   },
 
+  /** Compact value for the collapsed sidebar rail ("57.6M", "850K"). */
+  _compactSpeed(bps) {
+    if (!bps || bps <= 0) return "0";
+    return this._compactSize(bps);
+  },
+
+  _compactSize(bytes) {
+    if (!bytes || bytes <= 0) return "0B";
+    const text = Utils.formatSize(bytes);
+    const m = text.match(/^([\d.]+)\s*([KMGTP]?)B$/);
+    if (!m) return text.replace(" ", "");
+    return m[1] + (m[2] || "B");
+  },
+
+  /**
+   * Repaint the existing sidebar speed monitor from live task snapshots and
+   * the app's real queue/settings state.
+   */
+  _renderSpeedMonitor(total) {
+    const root = Utils.$id("sideSpeed");
+    if (!root) return;
+    const bps = Number(total) || this._liveTotalSpeed();
+    if (bps > (this._peakSpeedBps || 0)) this._peakSpeedBps = bps;
+
+    const paused = !!this.state.queuePaused;
+    const state = bps > 0 ? "live" : (paused ? "paused" : "idle");
+    const stateLabel = state === "live"
+      ? I18N.t("speed.live", "Live")
+      : state === "paused"
+        ? I18N.t("speed.paused", "Paused")
+        : I18N.t("speed.idle", "Idle");
+
+    root.dataset.state = state;
+    const set = (id, val, title) => {
+      const el = Utils.$id(id);
+      if (!el) return;
+      if (el.textContent !== String(val)) el.textContent = val;
+      if (title != null) el.title = title;
+    };
+    set("sidebarSpeedVal", Utils.formatSpeed(bps));
+    set("sidebarSpeedCompact", this._compactSpeed(bps), Utils.formatSpeed(bps));
+    set("sideSpeedState", stateLabel);
+    root.setAttribute("aria-label", `${I18N.t("sidebar.total_speed", "Total speed")} ${Utils.formatSpeed(bps)} - ${stateLabel}`);
+
+    const tasks = Object.values(this.state.downloads || {});
+    const ACTIVE = ["Downloading", "Analyzing", "Starting", "Merging", "Verifying"];
+    set("sidebarActiveCount", tasks.filter((t) => ACTIVE.includes(t.state)).length);
+    const peak = Utils.formatSpeed(this._peakSpeedBps || 0);
+    set("sidebarPeakSpeed", this._compactSpeed(this._peakSpeedBps || 0), peak);
+    const sys = this._lastSysStats || {};
+    const session = sys.session_downloaded_display || "0 B";
+    set("sidebarSessionData", this._compactSize(sys.session_downloaded || 0), session);
+
+    const limit = Number((this.state.settings && this.state.settings.max_speed_bps) || 0);
+    const limitItem = Utils.$id("sidebarLimitItem");
+    if (limitItem) {
+      limitItem.hidden = !(limit > 0);
+      if (limit > 0) {
+        set("sidebarSpeedLimit", this._compactSpeed(limit), Utils.formatSpeed(limit));
+        limitItem.title = I18N.fmt("speed.limit_value", { speed: Utils.formatSpeed(limit) },
+          "Speed limit {speed}");
+      }
+    }
+
+    if (this._sideSpark) {
+      const stroke = state === "paused"
+        ? "var(--warning)"
+        : state === "idle" ? "var(--text-3)" : "var(--accent)";
+      this._sideSpark.setStroke(stroke);
+    }
+  },
+
   _renderStats(stats, sys) {
+    this._lastSysStats = sys || {};
     const today = this.state.history.filter((h) => Utils.isToday(h.finished));
     const todayBytes = today.reduce((s, h) => s + (h.size_bytes || 0), 0);
     const set = (id, val) => { const el = Utils.$id(id); if (el && el.textContent !== String(val)) el.textContent = val; };
@@ -754,6 +869,41 @@ const App = {
     }
     const sbSpeed = Utils.$id("sidebarSpeedVal");
     if (sbSpeed) sbSpeed.textContent = Utils.formatSpeed(this._liveTotalSpeed());
+    this._renderSpeedMonitor();
+    this._paintStatusBar(sys);
+  },
+
+  /**
+   * Bottom strip for the Downloads workspace. Everything here is evidence the
+   * app already has: task totals, the queue gate, and the psutil-backed system
+   * stats poll. Missing values are shown as "-", never invented.
+   */
+  _paintStatusBar(sys) {
+    const bar = Utils.$id("dlStatusBar");
+    if (!bar) return;
+    const s = sys || this._lastSysStats || {};
+    const tasks = (typeof DownloadsView !== "undefined")
+      ? DownloadsView.groupTasks(this)
+      : Object.values(this.state.downloads || {});
+    const count = tasks.length;
+    const total = tasks.reduce((n, t) => n + (Number(t.total) || 0), 0);
+    const set = (id, val) => {
+      const el = Utils.$id(id);
+      if (el && el.textContent !== String(val)) el.textContent = val;
+    };
+    set("dlStatCount", count);
+    set("dlStatSize", Utils.formatSize(total));
+    set("dlStatRam", typeof s.ram_percent === "number" ? Math.round(s.ram_percent) + "%" : "-");
+    set("dlStatDisk", s.disk_known ? Math.round(s.disk_percent || 0) + "%" : "-");
+
+    const paused = !!this.state.queuePaused;
+    const ready = !!this._lastStats;
+    bar.dataset.state = paused ? "paused" : (ready ? "ready" : "starting");
+    set("dlStatReadyText", paused
+      ? I18N.t("status.queue_paused", "Queue paused")
+      : ready
+        ? I18N.t("status.ready", "Ready")
+        : I18N.t("status.starting", "Starting…"));
   },
 
   _renderDashboardLists() {
@@ -1326,15 +1476,25 @@ const App = {
   //  Browser integration
   // ══════════════════════════════════════════════════════════════════════
 
-  async _refreshServerStatus() {
+  async _refreshServerStatus({ quiet = true } = {}) {
+    if (!quiet) {
+      this.state.serverChecking = true;
+      this._renderExtPill();
+    }
     try {
       const st = await API.liveServerStatus();
-      if (!st) return;
+      if (!st) throw new Error("no status payload");
       this._lastServerStatus = st;
       this.state.serverRunning = st.running;
+      this.state.serverStatusError = false;
       if (this.state.page === "browser") this._renderBrowser(st);
+    } catch {
+      // A rejected bridge call is a real error, not a stopped server.
+      this.state.serverStatusError = true;
+    } finally {
+      this.state.serverChecking = false;
       this._renderExtPill();
-    } catch {}
+    }
   },
 
   _renderBrowser(st) {
