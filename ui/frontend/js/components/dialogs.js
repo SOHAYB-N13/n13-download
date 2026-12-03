@@ -405,6 +405,86 @@ const DialogsUI = {
     });
   },
 
+  /**
+   * Searchable language picker.
+   *
+   * Lists every locale from I18N.locales with its native name, English name
+   * and code, grouped by region.  Resolves to a locale code, or null when the
+   * dialog is dismissed.
+   */
+  async languageDialog(current = "en-US") {
+    const L = (k, f) => I18N.t(k, f);
+    const esc = (v) => Utils.escapeHtml(String(v));
+    const cur = I18N.normalizeLang(current);
+    const groups = [...new Set(I18N.locales.map((l) => l.group))];
+
+    const body = groups.map((g) => `
+      <div class="lang-group" data-lang-group="${g}">
+        <p class="lang-group-title">${esc(L("language.group." + g, g))}</p>
+        ${I18N.locales.filter((l) => l.group === g).map((l) => `
+          <button type="button" class="lang-option${l.code === cur ? " is-current" : ""}"
+                  role="option" aria-selected="${l.code === cur}" data-lang="${l.code}">
+            <span class="lang-option-text">
+              <span class="lang-option-native"><bdi dir="${l.dir}">${esc(l.native)}</bdi></span>
+              <span class="lang-option-meta">${esc(l.english)} · ${esc(l.code)}</span>
+            </span>
+            <span class="lang-option-check" aria-hidden="true">${l.code === cur ? "✓" : ""}</span>
+          </button>`).join("")}
+      </div>`).join("");
+
+    return new Promise((resolve) => {
+      const dlg = ModalUI.showModal(`
+        <div class="lang-picker">
+          <label class="lang-search">
+            <span class="sr-only">${esc(L("language.search", "Search languages"))}</span>
+            <input class="input" id="langSearch" type="search" autocomplete="off"
+                   placeholder="${esc(L("language.search", "Search languages"))}">
+          </label>
+          <div class="lang-list" id="langList" role="listbox"
+               aria-label="${esc(L("language.title", "Language"))}">${body}</div>
+          <p class="lang-empty" id="langEmpty" hidden>${esc(L("language.no_results", "No languages match"))}</p>
+        </div>`,
+        { title: L("language.title", "Language"), width: 540, onClose: () => resolve(null) });
+
+      dlg.setFooter(`<button class="btn btn-ghost" id="langClose">${esc(L("language.close", "Close"))}</button>`);
+
+      const search = dlg.qs("#langSearch");
+      const list = dlg.qs("#langList");
+      const empty = dlg.qs("#langEmpty");
+      const options = Utils.$qa(".lang-option", list);
+
+      const applyFilter = () => {
+        const q = (search.value || "").trim().toLowerCase();
+        let shown = 0;
+        options.forEach((btn) => {
+          const hay = `${btn.dataset.lang} ${btn.textContent}`.toLowerCase();
+          const match = !q || hay.includes(q);
+          btn.hidden = !match;
+          if (match) shown += 1;
+        });
+        Utils.$qa(".lang-group", list).forEach((grp) => {
+          grp.hidden = !Utils.$qa(".lang-option", grp).some((b) => !b.hidden);
+        });
+        empty.hidden = shown > 0;
+      };
+
+      search.addEventListener("input", applyFilter);
+      search.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          const first = options.find((b) => !b.hidden);
+          if (first) first.focus();
+        }
+      });
+      options.forEach((btn) => btn.addEventListener("click", () => {
+        resolve(btn.dataset.lang);
+        dlg.close();
+      }));
+      dlg.qs("#langClose")?.addEventListener("click", () => dlg.close());
+      setTimeout(() => search.focus(), 60);
+    });
+  },
+
   _propRow(key, valueHtml, isHtml = false, extraCls = "") {
     return `<div class="prop-row"><span class="prop-key">${Utils.escapeHtml(key)}</span>
       <span class="prop-val ${extraCls}">${isHtml ? valueHtml : Utils.escapeHtml(String(valueHtml))}</span></div>`;

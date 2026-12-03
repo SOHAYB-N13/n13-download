@@ -61,7 +61,7 @@ STUB = """
 (function () {
   var STATUS = __STATUS__;
   var SETTINGS = { max_concurrent: 1, max_speed_bps: 0, scheduler_enabled: false, schedule_days: [],
-                   schedule_start_time: "00:00", schedule_stop_time: "00:00", language: "en",
+                   schedule_start_time: "00:00", schedule_stop_time: "00:00", language: "en-US",
                    num_threads: 16, connection_mode: "smart", download_dir: "C:/Downloads",
                    // Deliberately OFF, while the runtime state is Waiting.
                    shutdown_when_done: false };

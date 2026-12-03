@@ -1,4 +1,4 @@
-// Focused tests for the Queue page logic (ui/frontend/js/queue.js).
+// Focused tests for the Queue page logic (ui/frontend/js/features/queue/queue.js).
 //
 // The module is loaded for real with minimal load-time mocks; the pure
 // decision logic (ordering, estimates, selection, recommendations) is then
@@ -15,7 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const QUEUE_JS = path.resolve(__dirname, "../../ui/frontend/js/queue.js");
+const QUEUE_JS = path.resolve(__dirname, "../../ui/frontend/js/features/queue/queue.js");
 
 globalThis.document = {
   addEventListener() {},

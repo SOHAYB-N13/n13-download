@@ -3,11 +3,79 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const I18N = {
-  lang: "en",
+  lang: "en-US",
   listeners: [],
 
+  // Every selectable interface locale.  The catalogs live in js/i18n/ and
+  // register themselves into `dict`; this registry is what the selector and
+  // the direction logic read, so it is available even before they load.
+  locales: [
+    { code: "en-US", native: "English", english: "English", dir: "ltr", group: "major" },
+    { code: "fa-IR", native: "فارسی", english: "Persian", dir: "rtl", group: "major" },
+    { code: "ar", native: "العربية", english: "Arabic", dir: "rtl", group: "major" },
+    { code: "es-ES", native: "Español", english: "Spanish", dir: "ltr", group: "major" },
+    { code: "fr-FR", native: "Français", english: "French", dir: "ltr", group: "major" },
+    { code: "de-DE", native: "Deutsch", english: "German", dir: "ltr", group: "major" },
+    { code: "pt-PT", native: "Português", english: "Portuguese (Portugal)", dir: "ltr", group: "major" },
+    { code: "pt-BR", native: "Português (Brasil)", english: "Portuguese (Brazil)", dir: "ltr", group: "major" },
+    { code: "ru-RU", native: "Русский", english: "Russian", dir: "ltr", group: "major" },
+    { code: "it-IT", native: "Italiano", english: "Italian", dir: "ltr", group: "major" },
+    { code: "nl-NL", native: "Nederlands", english: "Dutch", dir: "ltr", group: "major" },
+    { code: "pl-PL", native: "Polski", english: "Polish", dir: "ltr", group: "major" },
+    { code: "tr-TR", native: "Türkçe", english: "Turkish", dir: "ltr", group: "major" },
+    { code: "zh-CN", native: "简体中文", english: "Chinese (Simplified)", dir: "ltr", group: "asia" },
+    { code: "zh-TW", native: "繁體中文", english: "Chinese (Traditional)", dir: "ltr", group: "asia" },
+    { code: "ja-JP", native: "日本語", english: "Japanese", dir: "ltr", group: "asia" },
+    { code: "ko-KR", native: "한국어", english: "Korean", dir: "ltr", group: "asia" },
+    { code: "hi-IN", native: "हिन्दी", english: "Hindi", dir: "ltr", group: "asia" },
+    { code: "ur-PK", native: "اردو", english: "Urdu", dir: "rtl", group: "asia" },
+    { code: "bn-BD", native: "বাংলা", english: "Bengali", dir: "ltr", group: "asia" },
+    { code: "pa-IN", native: "ਪੰਜਾਬੀ", english: "Punjabi", dir: "ltr", group: "asia" },
+    { code: "gu-IN", native: "ગુજરાતી", english: "Gujarati", dir: "ltr", group: "asia" },
+    { code: "mr-IN", native: "मराठी", english: "Marathi", dir: "ltr", group: "asia" },
+    { code: "ta-IN", native: "தமிழ்", english: "Tamil", dir: "ltr", group: "asia" },
+    { code: "te-IN", native: "తెలుగు", english: "Telugu", dir: "ltr", group: "asia" },
+    { code: "kn-IN", native: "ಕನ್ನಡ", english: "Kannada", dir: "ltr", group: "asia" },
+    { code: "ml-IN", native: "മലയാളം", english: "Malayalam", dir: "ltr", group: "asia" },
+    { code: "th-TH", native: "ไทย", english: "Thai", dir: "ltr", group: "asia" },
+    { code: "vi-VN", native: "Tiếng Việt", english: "Vietnamese", dir: "ltr", group: "asia" },
+    { code: "id-ID", native: "Bahasa Indonesia", english: "Indonesian", dir: "ltr", group: "asia" },
+    { code: "ms-MY", native: "Bahasa Melayu", english: "Malay", dir: "ltr", group: "asia" },
+    { code: "fil-PH", native: "Filipino", english: "Filipino", dir: "ltr", group: "asia" },
+    { code: "az-AZ", native: "Azərbaycanca", english: "Azerbaijani", dir: "ltr", group: "central" },
+    { code: "kk-KZ", native: "Қазақша", english: "Kazakh", dir: "ltr", group: "central" },
+    { code: "uz-UZ", native: "Oʻzbekcha", english: "Uzbek", dir: "ltr", group: "central" },
+    { code: "uk-UA", native: "Українська", english: "Ukrainian", dir: "ltr", group: "central" },
+    { code: "cs-CZ", native: "Čeština", english: "Czech", dir: "ltr", group: "central" },
+    { code: "sk-SK", native: "Slovenčina", english: "Slovak", dir: "ltr", group: "central" },
+    { code: "hu-HU", native: "Magyar", english: "Hungarian", dir: "ltr", group: "central" },
+    { code: "ro-RO", native: "Română", english: "Romanian", dir: "ltr", group: "central" },
+    { code: "bg-BG", native: "Български", english: "Bulgarian", dir: "ltr", group: "central" },
+    { code: "el-GR", native: "Ελληνικά", english: "Greek", dir: "ltr", group: "central" },
+    { code: "sr-RS", native: "Српски", english: "Serbian", dir: "ltr", group: "central" },
+    { code: "hr-HR", native: "Hrvatski", english: "Croatian", dir: "ltr", group: "central" },
+    { code: "bs-BA", native: "Bosanski", english: "Bosnian", dir: "ltr", group: "central" },
+    { code: "sq-AL", native: "Shqip", english: "Albanian", dir: "ltr", group: "central" },
+    { code: "mk-MK", native: "Македонски", english: "Macedonian", dir: "ltr", group: "central" },
+    { code: "sv-SE", native: "Svenska", english: "Swedish", dir: "ltr", group: "north" },
+    { code: "nb-NO", native: "Norsk bokmål", english: "Norwegian Bokmål", dir: "ltr", group: "north" },
+    { code: "da-DK", native: "Dansk", english: "Danish", dir: "ltr", group: "north" },
+    { code: "fi-FI", native: "Suomi", english: "Finnish", dir: "ltr", group: "north" },
+    { code: "lt-LT", native: "Lietuvių", english: "Lithuanian", dir: "ltr", group: "north" },
+    { code: "lv-LV", native: "Latviešu", english: "Latvian", dir: "ltr", group: "north" },
+    { code: "et-EE", native: "Eesti", english: "Estonian", dir: "ltr", group: "north" },
+    { code: "af-ZA", native: "Afrikaans", english: "Afrikaans", dir: "ltr", group: "north" },
+    { code: "he-IL", native: "עברית", english: "Hebrew", dir: "rtl", group: "north" },
+    { code: "sw-KE", native: "Kiswahili", english: "Swahili", dir: "ltr", group: "africa" },
+    { code: "am-ET", native: "አማርኛ", english: "Amharic", dir: "ltr", group: "africa" },
+    { code: "ha-NG", native: "Hausa", english: "Hausa", dir: "ltr", group: "africa" },
+    { code: "yo-NG", native: "Yorùbá", english: "Yoruba", dir: "ltr", group: "africa" },
+    { code: "ckb-IR", native: "کوردی (ئێران)", english: "Kurdish (Iran)", dir: "rtl", group: "kurdish" },
+    { code: "ckb-IQ", native: "کوردی (عێراق)", english: "Kurdish (Iraq)", dir: "rtl", group: "kurdish" },
+  ],
+
   dict: {
-    en: {
+    "en-US": {
       // Navigation
       "nav.dashboard": "Dashboard",
       "nav.downloads": "Downloads",
@@ -1265,8 +1333,22 @@ const I18N = {
       "queue.sched_card": "Schedule",
       "queue.shutdown_card": "Shutdown",
       "queue.automation": "Download automation",
+      // Language selector
+      "language.title": "Language",
+      "language.search": "Search languages",
+      "language.change": "Change language",
+      "language.count": "{n} languages",
+      "language.no_results": "No languages match",
+      "language.close": "Close",
+      "language.current": "Current language",
+      "language.group.major": "Major world languages",
+      "language.group.asia": "Asia & Pacific",
+      "language.group.central": "Central & Eastern Europe",
+      "language.group.north": "Northern & Western Europe",
+      "language.group.africa": "Africa",
+      "language.group.kurdish": "Kurdish",
     },
-    fa: {
+    "fa-IR": {
       // Navigation
       "nav.dashboard": "داشبورد",
       "nav.downloads": "دانلودها",
@@ -2507,23 +2589,90 @@ const I18N = {
       "queue.sched_card": "زمان‌بندی",
       "queue.shutdown_card": "خاموشی",
       "queue.automation": "اتوماسیون دانلود",
+      // انتخابگر زبان
+      "language.title": "زبان",
+      "language.search": "جستجوی زبان‌ها",
+      "language.change": "تغییر زبان",
+      "language.count": "{n} زبان",
+      "language.no_results": "زبانی یافت نشد",
+      "language.close": "بستن",
+      "language.current": "زبان فعلی",
+      "language.group.major": "زبان‌های اصلی جهان",
+      "language.group.asia": "آسیا و اقیانوسیه",
+      "language.group.central": "اروپای مرکزی و شرقی",
+      "language.group.north": "اروپای شمالی و غربی",
+      "language.group.africa": "آفریقا",
+      "language.group.kurdish": "کردی",
     },
+  },
+
+  /** Locale metadata for a code (with legacy "en"/"fa" aliases). */
+  locale(code) {
+    const normalized = this.normalizeLang(code);
+    return this.locales.find((l) => l.code === normalized) || this.locales[0];
+  },
+
+  /** "rtl" for Arabic-script, Hebrew, Persian and both Kurdish catalogs. */
+  dirOf(code) {
+    return this.locale(code).dir;
+  },
+
+  /**
+   * Map saved preferences to a locale code.  Older versions stored "en" and
+   * "fa"; both keep working, and anything unknown falls back to English.
+   */
+  normalizeLang(code) {
+    const raw = String(code || "").trim();
+    const legacy = { en: "en-US", fa: "fa-IR" };
+    const next = legacy[raw] || raw;
+    return this.locales.some((l) => l.code === next) ? next : "en-US";
+  },
+
+  /** Merge a locale catalog (used by the files in js/i18n/). */
+  registerLocale(code, catalog) {
+    const next = this.normalizeLang(code);
+    this.dict[next] = Object.assign({}, this.dict[next] || {}, catalog || {});
   },
 
   t(key, fallback) {
     const dict = this.dict[this.lang] || {};
-    if (dict[key] !== undefined) return dict[key];
-    if (this.lang !== "en" && this.dict.en[key] !== undefined) return this.dict.en[key];
+    const base = this.dict["en-US"] || {};
+    if (dict[key] !== undefined && dict[key] !== "") return dict[key];
+    if (base[key] !== undefined) return base[key];
     return fallback !== undefined ? fallback : key;
   },
 
-  setLang(lang) {
-    const next = lang === "fa" ? "fa" : "en";
+  /**
+   * Plural-aware lookup.  Keys may provide `.zero/.one/.two/.few/.many/.other`
+   * variants; the CLDR category for the active locale is used, then `.other`,
+   * then the base key.  Existing `{n}` strings keep working unchanged.
+   */
+  plural(baseKey, count, vars) {
+    let category = "other";
+    try {
+      if (typeof Intl !== "undefined" && Intl.PluralRules) {
+        category = new Intl.PluralRules(this.lang).select(count);
+      }
+    } catch {}
+    let text = this.t(`${baseKey}.${category}`, null);
+    if (text === null) text = this.t(`${baseKey}.other`, null);
+    if (text === null) text = this.t(baseKey, baseKey);
+    if (vars) {
+      Object.entries(vars).forEach(([k, v]) => {
+        text = text.split(`{${k}}`).join(String(v));
+      });
+    }
+    return text;
+  },
+
+  setLang(code) {
+    const next = this.normalizeLang(code);
     if (this.lang === next) return;
     this.lang = next;
+    const dir = this.dirOf(next);
     document.documentElement.lang = next;
-    document.documentElement.dir = next === "fa" ? "rtl" : "ltr";
-    document.body.classList.toggle("rtl", next === "fa");
+    document.documentElement.dir = dir;
+    document.body.classList.toggle("rtl", dir === "rtl");
     this._notify();
   },
 

@@ -83,7 +83,6 @@
 /* ── 13. Downloads list ────────────────────────────────────────────────── */
 
 .dl-head {
-  display: grid;
   grid-template-columns: var(--dl-cols);
   gap: 14px;
   align-items: center;

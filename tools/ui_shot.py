@@ -119,7 +119,7 @@ HISTORY = [
 SETTINGS = {
     "download_dir": r"C:\Users\N13\Downloads", "max_concurrent": 3, "max_speed_bps": 0,
     "scheduler_enabled": False, "schedule_days": [], "schedule_start_time": "",
-    "schedule_stop_time": "", "language": "en", "num_threads": 8,
+    "schedule_stop_time": "", "language": "en-US", "num_threads": 8,
     "connection_mode": "auto", "smart_max_connections": 8, "smart_adaptive": True,
     "max_total_connections": 32, "stall_timeout": 20.0, "probe_head_timeout": 2.5,
     "verify_size": True, "auto_categorize": True,
@@ -364,7 +364,7 @@ def drive(page_file: Path, page: str, out_png: Path, width: int, height: int,
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--theme", default="dark", choices=["dark", "light"])
-    ap.add_argument("--lang", default="en", choices=["en", "fa"])
+    ap.add_argument("--lang", default="en-US")
     ap.add_argument("--out", default="ui-shots")
     ap.add_argument("--width", type=int, default=1440)
     ap.add_argument("--height", type=int, default=900)

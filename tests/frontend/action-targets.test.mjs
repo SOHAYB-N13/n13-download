@@ -31,9 +31,10 @@ nav.clipboard = nav.clipboard || { writeText: async () => {} };
 const code = fs.readFileSync(APP_JS, "utf8");
 const dlView = fs.readFileSync(path.resolve(__dirname, "../../ui/frontend/js/features/downloads/downloads-view.js"), "utf8");
 const dlActions = fs.readFileSync(path.resolve(__dirname, "../../ui/frontend/js/features/downloads/downloads-actions.js"), "utf8");
+const dlSelection = fs.readFileSync(path.resolve(__dirname, "../../ui/frontend/js/features/downloads/selection.js"), "utf8");
 // Concatenate the feature modules the same way the browser script tags
 // do, so the real code (not stubs) still runs under test.
-const App = (0, eval)(dlView + "\n" + dlActions + "\n" + code + "\n;App");
+const App = (0, eval)(dlView + "\n" + dlActions + "\n" + dlSelection + "\n" + code + "\n;App");
 // App.init is not run by this harness; rebuild the callback table itself.
 App.rowCallbacks = App._buildRowCallbacks();
 

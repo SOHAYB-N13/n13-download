@@ -59,7 +59,7 @@ STUB = """
   function fn(name, value) { return function () { calls.push(name); return Promise.resolve(typeof value === "function" ? value.apply(null, arguments) : value); }; }
   var SETTINGS = { max_concurrent: 1, max_speed_bps: 0, scheduler_enabled: false,
                    schedule_days: [], schedule_start_time: "", schedule_stop_time: "",
-                   language: "en", download_dir: "C:/Downloads" };
+                   language: "en-US", download_dir: "C:/Downloads" };
   window.pywebview = { api: {
     poll_events: fn("poll_events", []),
     get_downloads: fn("get_downloads", []),

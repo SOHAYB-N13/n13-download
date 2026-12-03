@@ -33,6 +33,7 @@ const Components = {
   schedulerDialog: (...a) => DialogsUI.schedulerDialog(...a),
   priorityDialog: (...a) => DialogsUI.priorityDialog(...a),
   propertiesDialog: (...a) => DialogsUI.propertiesDialog(...a),
+  languageDialog: (...a) => DialogsUI.languageDialog(...a),
 
   // Rule editor (components/rule-editor.js)
   ruleEditor: (...a) => RuleEditorUI.ruleEditor(...a),

@@ -45,7 +45,7 @@ pytestmark = pytest.mark.skipif(CHROME is None, reason="no Chrome/Edge available
 SETTINGS = {
     "max_concurrent": 3, "max_speed_bps": 0, "scheduler_enabled": False,
     "schedule_days": [], "schedule_start_time": "00:00", "schedule_stop_time": "00:00",
-    "language": "en", "num_threads": 4, "connection_mode": "manual",
+    "language": "en-US", "num_threads": 4, "connection_mode": "manual",
     "download_dir": "C:/Downloads", "shutdown_when_done": False,
 }
 

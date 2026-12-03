@@ -353,7 +353,10 @@ class Api(ProjectsApiMixin):
 
     def _tray_labels(self) -> dict[str, str]:
         """Return tray menu labels in the current UI language."""
-        lang = getattr(self._config, "language", "en")
+        lang = getattr(self._config, "language", "en-US")
+        # Newer saves use region codes; the tray currently ships English and
+        # Persian, so map those two and fall back to English for the rest.
+        lang = {"en-US": "en", "fa-IR": "fa"}.get(lang, lang)
         labels: dict[str, dict[str, str]] = {
             "en": {
                 "tray.show": "Show N13",

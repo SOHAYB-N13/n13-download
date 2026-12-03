@@ -12,12 +12,13 @@
 try {
   var p = JSON.parse(localStorage.getItem("n13-prefs") || "{}");
   document.documentElement.dataset.theme = p.theme || "dark";
-  // The sidebar is pinned left by CSS in both languages; only content
-  // direction changes here.
-  if (p.lang === "fa") {
-    document.documentElement.lang = "fa";
-    document.documentElement.dir = "rtl";
-  }
+  // Normalise legacy "en"/"fa" codes and set direction before first paint.
+  var lang = p.lang || "en-US";
+  if (lang === "en") lang = "en-US";
+  if (lang === "fa") lang = "fa-IR";
+  var rtl = ["ar", "fa-IR", "ur-PK", "he-IL", "ckb-IR", "ckb-IQ"].indexOf(lang) !== -1;
+  document.documentElement.lang = lang;
+  document.documentElement.dir = rtl ? "rtl" : "ltr";
 } catch (e) {}
 </script>
 <link rel="stylesheet" href="css/main.css">
@@ -879,6 +880,12 @@ try {
      All files are plain globals — no ES modules yet. -->
 <script src="js/utils.js"></script>
 <script src="js/i18n.js"></script>
+<script src="js/i18n/catalogs-major.js"></script>
+<script src="js/i18n/catalogs-asia.js"></script>
+<script src="js/i18n/catalogs-central.js"></script>
+<script src="js/i18n/catalogs-north.js"></script>
+<script src="js/i18n/catalogs-africa.js"></script>
+<script src="js/i18n/catalogs-kurdish.js"></script>
 <script src="js/api.js"></script>
 <script src="js/components/toast.js"></script>
 <script src="js/components/modal.js"></script>

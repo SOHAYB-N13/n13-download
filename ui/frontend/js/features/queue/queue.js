@@ -138,6 +138,14 @@ const Queue = {
     return waiting.some((t) => t.priority !== first);
   },
 
+  /** Total remaining bytes of the waiting queue, or null when unknown. */
+  _waitingBytes() {
+    const waiting = this._all().filter((t) => t.state === "Queued");
+    if (!waiting.length) return 0;
+    if (waiting.some((t) => !(t.total > 0))) return null;
+    return waiting.reduce((s, t) => s + Math.max(0, t.total - t.completed), 0);
+  },
+
   /**
    * When the queue is expected to finish, or null.
    *

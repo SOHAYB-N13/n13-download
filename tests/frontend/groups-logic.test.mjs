@@ -38,8 +38,8 @@ const GroupsModel = eval("(" + literal + ")");
 const i18nSrc = read("ui/frontend/js/i18n.js");
 const i18nBody = i18nSrc.slice(i18nSrc.indexOf("const I18N = {"));
 const I18N = eval("(" + i18nBody.slice(i18nBody.indexOf("{"), i18nBody.lastIndexOf("};") + 1) + ")");
-const EN = new Set(Object.keys(I18N.dict.en));
-const FA = new Set(Object.keys(I18N.dict.fa));
+const EN = new Set(Object.keys(I18N.dict["en-US"]));
+const FA = new Set(Object.keys(I18N.dict["fa-IR"]));
 
 const MODELS_PY = read("projects/models.py");
 const VIEWS_PY = read("projects/views.py");

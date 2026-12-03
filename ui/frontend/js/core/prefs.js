@@ -39,7 +39,7 @@ const Prefs = {
       sidebarCollapsed: app.state.sidebarCollapsed,
       // Mirrored for the pre-paint script only; the backend setting stays
       // authoritative. This prevents an RTL flash on the next launch.
-      lang: (app.state.settings && app.state.settings.language) || "en",
+      lang: (app.state.settings && app.state.settings.language) || "en-US",
     };
     localStorage.setItem(this.KEY, JSON.stringify(prefs));
     API.saveThemeConfig(prefs).catch(() => {});
@@ -51,7 +51,7 @@ const Prefs = {
       theme: app.state.theme,
       accent: app.state.accent,
       sidebarCollapsed: app.state.sidebarCollapsed,
-      lang: (app.state.settings && app.state.settings.language) || "en",
+      lang: (app.state.settings && app.state.settings.language) || "en-US",
     }));
   },
 

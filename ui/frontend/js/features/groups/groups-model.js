@@ -89,6 +89,10 @@ const GroupsModel = {
     return project.schedule_open !== false;
   },
 
+  hasSchedule(project) {
+    return !!(project && project.schedule && project.schedule.enabled);
+  },
+
   // ── Tab strip ──────────────────────────────────────────────────────
 
   /**

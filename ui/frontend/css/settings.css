@@ -255,6 +255,72 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { transform: scale(1.15)
 }
 .prop-sec:first-child { margin-top: 0; }
 
+/* ── Language picker ─────────────────────────────────────────────────── */
+.lang-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  text-align: start;
+  cursor: pointer;
+}
+.lang-trigger-native { font-weight: 600; color: var(--text-1); }
+.lang-trigger-code {
+  margin-inline-start: auto;
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.lang-trigger-caret { width: 14px; height: 14px; color: var(--text-3); flex: none; }
+
+.lang-picker { display: flex; flex-direction: column; gap: 10px; }
+.lang-search { display: block; }
+.lang-search .input { width: 100%; }
+.lang-list {
+  max-height: min(58vh, 380px);
+  overflow-y: auto;
+  padding-inline-end: 4px;
+  margin: 0;
+}
+.lang-group { margin-bottom: 8px; }
+.lang-group[hidden] { display: none; }
+.lang-group-title {
+  margin: 10px 6px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.lang-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  font-family: inherit;
+  text-align: start;
+  color: var(--text-1);
+  cursor: pointer;
+  transition: background var(--dur-1), border-color var(--dur-1);
+}
+.lang-option[hidden] { display: none; }
+.lang-option:hover { background: var(--bg-hover); }
+.lang-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lang-option.is-current {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--accent-soft);
+}
+.lang-option-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.lang-option-native { font-size: 13.5px; font-weight: 600; }
+.lang-option-meta { font-size: 11.5px; color: var(--text-3); }
+.lang-option-check { flex: none; width: 18px; text-align: center; color: var(--accent); font-weight: 700; }
+.lang-empty { margin: 18px 0; text-align: center; font-size: 12.5px; color: var(--text-3); }
+
 @media (max-width: 1220px) {
   .settings-shell { grid-template-columns: 1fr; }
   .set-rail { position: static; flex-direction: row; overflow-x: auto; }

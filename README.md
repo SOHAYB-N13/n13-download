@@ -9,7 +9,7 @@
 A multi-threaded download manager for **Windows and Android** — with a real queue,
 resume, schedules, batch downloads, checksum verification and browser integration.
 
-[![Windows 1.5.2](https://img.shields.io/badge/Windows-1.5.2-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.2)
+[![Windows 1.5.3](https://img.shields.io/badge/Windows-1.5.3-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.3)
 [![Android 1.1.5](https://img.shields.io/badge/Android-1.1.5-16a34a?style=flat-square&logo=android&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.1.5)
 [![Windows 10 1809+](https://img.shields.io/badge/Windows-10%201809%2B%20%7C%2011-0078D6?style=flat-square&logo=windows&logoColor=white)](#system-requirements)
 [![MIT License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
@@ -30,13 +30,13 @@ resume, schedules, batch downloads, checksum verification and browser integratio
 
 | Platform | Latest release | File | Requirements |
 | --- | --- | --- | --- |
-| **Windows** | [v1.5.2](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.2) | [**N13-Download-Manager-Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe) · 24.5 MB | Windows 10 1809+ or Windows 11, x64 |
+| **Windows** | [v1.5.3](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.3) | [**N13-Download-Manager-Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe) · 25.1 MB | Windows 10 1809+ or Windows 11, x64 |
 | **Android** | [v1.1.5](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.1.5) | [**N13-Download-Manager-Android-v1.1.5-release.apk**](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.1.5/N13-Download-Manager-Android-v1.1.5-release.apk) · 2.6 MB | Android 8.0 (API 26)+ |
 
 **Windows installer SHA-256**
 
 ```text
-bfd6606f8eae5a0a0fa6ed1310e8347458ba822a7efcce88dcf03ed7f245b130
+caeb439d990a3de9592f7f4b118112cf0a1ac50b287a1c3f5042291f551bd079
 ```
 
 The checksum is also published as
@@ -204,7 +204,7 @@ Running `python d.py` with no arguments opens the interactive terminal interface
 
 | Track | Status |
 | --- | --- |
-| Windows desktop | **Stable** — v1.5.2 |
+| Windows desktop | **Stable** — v1.5.3 |
 | Android | **Active** — v1.1.5, signed release APK |
 
 ### Known limitations
@@ -216,7 +216,7 @@ Running `python d.py` with no arguments opens the interactive terminal interface
   failing silently.
 - **Android is sideloaded.** Builds from v1.1.3 onward share a release key and upgrade in place.
   The old v1.0.0 debug-signed build must be uninstalled first.
-- **Two interface languages:** English and Persian.
+- **Interface translation is machine-assisted.** All 62 selectable locales carry the full 1,125-key vocabulary, but none has been reviewed by native speakers yet. See [I18N_STATUS.md](I18N_STATUS.md) for coverage and the native-review note.
 
 ## Documentation
 
@@ -251,7 +251,7 @@ MIT © 2026 SOHAYB N13 — see [LICENSE](LICENSE).
 **N13 Download Manager** یک مدیر دانلود چندنخی برای ویندوز و اندروید است: صف واقعی، ادامه دانلود،
 زمان‌بندی، دانلود گروهی، بررسی checksum، گروه‌ها و دسته‌بندی‌ها، آیکون system tray و اتصال به Chrome.
 
-- **ویندوز:** [نصب‌کننده نسخه 1.5.2](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe)
+- **ویندوز:** [نصب‌کننده نسخه 1.5.3](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe)
 - **اندروید:** [APK نسخه 1.1.5](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.1.5/N13-Download-Manager-Android-v1.1.5-release.apk)
 - **انتشارها:** [GitHub Releases](https://github.com/SOHAYB-N13/n13-download/releases)
 - **مستندات:** [PACKAGING.md](PACKAGING.md) · [docs/QUEUE.md](docs/QUEUE.md) · [SECURITY.md](SECURITY.md)

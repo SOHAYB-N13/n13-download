@@ -39,10 +39,7 @@ _settingsDef() {
           { value: "rename", label: "Rename automatically" },
           { value: "replace", label: "Replace existing" },
         ] },
-        { key: "language", label: "Language", hint: "Interface language", type: "select", options: [
-          { value: "en", label: "English" },
-          { value: "fa", label: "فارسی (Persian)" },
-        ] },
+        { key: "language", label: I18N.t("set.language", "Language"), hint: I18N.t("set.language.hint", "Interface language"), type: "language" },
       ],
     },
     {
@@ -388,6 +385,14 @@ _fieldHtml(f, s, ctx) {
         return `<option value="${Utils.escapeHtml(o.value)}" ${String(s[f.key] || "") === o.value ? "selected" : ""}>${Utils.escapeHtml(optLabel)}</option>`;
       }).join("")}
     </select>`;
+  } else if (f.type === "language") {
+    const loc = I18N.locale(s[f.key] || I18N.lang);
+    ctl = `<button type="button" class="input lang-trigger" id="set-${f.key}" data-key="${f.key}"
+      aria-haspopup="dialog" aria-label="${Utils.escapeHtml(I18N.t("language.change", "Change language"))}">
+      <span class="lang-trigger-native"><bdi dir="${loc.dir}">${Utils.escapeHtml(loc.native)}</bdi></span>
+      <span class="lang-trigger-code">${Utils.escapeHtml(loc.code)}</span>
+      <svg class="lang-trigger-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>`;
   } else if (f.type === "speed") {
     const mbps = (ctx.speedMbps?.[f.key] > 0) ? ctx.speedMbps[f.key] : 10;
     const off = !(ctx.speedMbps?.[f.key] > 0);
@@ -638,6 +643,24 @@ _wireSettings(container, s) {
       });
     });
   });
+
+  // Language picker (searchable dialog).
+  const langTrigger = Utils.$q('.lang-trigger[data-key="language"]', container);
+  if (langTrigger) {
+    langTrigger.addEventListener("click", async () => {
+      const current = (this.state.settings && this.state.settings.language) || I18N.lang;
+      const code = await Components.languageDialog(current);
+      if (!code || code === current) return;
+      const ok = await API.updateSettings({ language: code });
+      if (!ok) {
+        Components.toast(I18N.t("toast.not_saved", "Not saved"),
+          I18N.t("toast.not_saved_msg", "A setting could not be applied"), "error");
+        return;
+      }
+      this.state.settings = { ...(this.state.settings || {}), language: code };
+      this._applyLanguage();
+    });
+  }
 
   // Selects.
   Utils.$qa('select[data-key]', container).forEach((sel) => {

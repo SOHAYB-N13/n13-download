@@ -45,7 +45,7 @@ globalThis.Components = { toast() {}, confirm: async () => true, priorityDialog:
 globalThis.App = { state: { page: "queue", downloads: {}, settings: {} } };
 
 const Queue = (0, eval)(
-  fs.readFileSync(path.join(root, "ui/frontend/js/queue.js"), "utf8") + "\n;Queue"
+  fs.readFileSync(path.join(root, "ui/frontend/js/features/queue/queue.js"), "utf8") + "\n;Queue"
 );
 const ContextMenuUI = (0, eval)(
   fs.readFileSync(path.join(root, "ui/frontend/js/components/context-menu.js"), "utf8") + "\n;ContextMenuUI"

@@ -235,20 +235,29 @@ const App = {
   _renderPageChrome() { Nav.renderPageChrome(this); },
 
   _applyLanguage() {
-    const lang = (this.state.settings && this.state.settings.language) || "en";
+    const stored = (this.state.settings && this.state.settings.language) || "en-US";
+    const lang = I18N.normalizeLang(stored);
+    // Persist the normalized code once, so a saved "en"/"fa" from an older
+    // version migrates without asking the user to choose again.
+    if (this.state.settings && stored !== lang) {
+      this.state.settings.language = lang;
+      API.updateSettings({ language: lang }).catch(() => {});
+    }
     I18N.setLang(lang);
     // `setLang` only notifies listeners when the language actually changes,
     // and that listener is what runs `I18N.apply`. On a normal English launch
     // nothing changes, so `data-i18n-ph` / `-title` / `-tip` elements that
-    // have no hardcoded fallback in the markup were left empty — which is why
+    // have no hardcoded fallback in the markup were left empty - which is why
     // the Batch and Pattern "Save to" inputs rendered as unlabelled blank
     // boxes. Applying here unconditionally makes the first paint complete
     // regardless of whether the language changed.
     I18N.apply(document);
-    // Cache for the pre-paint script in index.html so Persian starts RTL.
+    // Cache for the pre-paint script in index.html so the correct direction is
+    // applied before the first frame.
     try {
       const p = JSON.parse(localStorage.getItem("n13-prefs") || "{}");
       p.lang = lang;
+      p.dir = I18N.dirOf(lang);
       localStorage.setItem("n13-prefs", JSON.stringify(p));
     } catch {}
   },
