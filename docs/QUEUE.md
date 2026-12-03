@@ -6,7 +6,7 @@ allowed to claim*.
 - Domain model: `core/task.py` (`TaskStatus`, `_TRANSITIONS`)
 - Queue manager: `ui/common.py` (`TaskManager`)
 - Bridge: `ui/api.py` (`Api`)
-- UI: `ui/frontend/js/queue.js` (Queue page),
+- UI: `ui/frontend/js/features/queue/queue.js` (Queue page),
   `ui/frontend/js/features/downloads/*.js` (Downloads page)
 - Tests: `tests/test_queue.py`, `tests/test_queue_ui.py`,
   `tests/test_ui_queue_and_repair.py`, `tests/frontend/queue-logic.test.mjs`
