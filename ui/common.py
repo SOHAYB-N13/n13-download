@@ -1015,7 +1015,6 @@ class TaskManager(ProjectAdmissionMixin):
 
             old_name = task.filename or task.label or ""
             directory = task.directory or ""
-            moved_from = ""
             moved_to = ""
 
             if task.status == TaskStatus.COMPLETED and directory:
@@ -1028,7 +1027,7 @@ class TaskManager(ProjectAdmissionMixin):
                         os.replace(str(src), str(dst))
                     except OSError as exc:
                         return {"ok": False, "error": f"rename_failed: {exc}", "name": old_name, "path": ""}
-                    moved_from, moved_to = str(src), str(dst)
+                    moved_to = str(dst)
 
             task.filename = clean
             task.label = clean

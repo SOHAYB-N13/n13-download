@@ -1261,6 +1261,10 @@ const I18N = {
       "groups.empty.add": "Add download",
       "groups.field.name_placeholder": "e.g. TV Series",
       "groups.field.directory_hint": "Downloads in this group are saved here.",
+      // Download automation panel
+      "queue.sched_card": "Schedule",
+      "queue.shutdown_card": "Shutdown",
+      "queue.automation": "Download automation",
     },
     fa: {
       // Navigation
@@ -2499,6 +2503,10 @@ const I18N = {
       "groups.empty.add": "افزودن دانلود",
       "groups.field.name_placeholder": "مثلاً سریال‌ها",
       "groups.field.directory_hint": "دانلودهای این گروه اینجا ذخیره می‌شوند.",
+      // Download automation panel
+      "queue.sched_card": "زمان‌بندی",
+      "queue.shutdown_card": "خاموشی",
+      "queue.automation": "اتوماسیون دانلود",
     },
   },
 

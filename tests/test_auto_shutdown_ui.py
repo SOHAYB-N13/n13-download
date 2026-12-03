@@ -139,7 +139,10 @@ DRIVER = """
 
   function snapshot(label) {
     out[label] = {
-      btn: strip() ? strip().textContent.trim() : null,
+      btn: (function () {
+        var v = document.getElementById("qsShutdownValue");
+        return v ? v.textContent.trim() : (strip() ? strip().textContent.trim() : null);
+      })(),
       btnTip: strip() ? (strip().getAttribute("data-tip") || strip().getAttribute("title") || "") : null,
       bannerHidden: banner() ? banner().hidden : null,
       count: txt("qsShutdownCount"),

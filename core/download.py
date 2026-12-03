@@ -59,7 +59,6 @@ from core.parts import (
     build_parts,
     remap_parts_for_resume,
 )
-from core.probe import probe_url
 from core.progress import ProgressLedger
 from core.session import SessionManager
 from core.speed import SpeedTracker

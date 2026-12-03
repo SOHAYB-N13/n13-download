@@ -469,19 +469,19 @@ const App = {
 
   _bindDownloadsPage() { DownloadsActions.bindPage(this); },
 
-  _selectedTasks() { return DownloadsView.selectedTasks(this); },
-  _renderSelBar() { DownloadsView.renderSelBar(this); },
-  _onRowSelect(id, e) { DownloadsView.onRowSelect(this, id, e); },
-  _syncSelection() { DownloadsView.syncSelection(this); },
-  _clearSelection() { DownloadsView.clearSelection(this); },
-  _syncBulkBar() { DownloadsView.syncBulkBar(this); },
-  _bulkSelectAll(on) { DownloadsView.bulkSelectAll(this, on); },
-  _bulkRun(kind) { DownloadsView.bulkRun(this, kind); },
-  _bulkClear(kind) { DownloadsView.bulkClear(this, kind); },
+  _selectedTasks() { return DownloadsSelection.selectedTasks(this); },
+  _renderSelBar() { DownloadsSelection.renderSelBar(this); },
+  _onRowSelect(id, e) { DownloadsSelection.onRowSelect(this, id, e); },
+  _syncSelection() { DownloadsSelection.syncSelection(this); },
+  _clearSelection() { DownloadsSelection.clearSelection(this); },
+  _syncBulkBar() { DownloadsSelection.syncBulkBar(this); },
+  _bulkSelectAll(on) { DownloadsSelection.bulkSelectAll(this, on); },
+  _bulkRun(kind) { DownloadsSelection.bulkRun(this, kind); },
+  _bulkClear(kind) { DownloadsSelection.bulkClear(this, kind); },
   _renderStatusBar(sys) { return this._paintStatusBar(sys); },
-  _actionTargetIds(contextId) { return DownloadsView.actionTargetIds(this, contextId); },
-  _asIds(x) { return DownloadsView.asIds(this, x); },
-  async _forEachId(ids, fn) { return DownloadsView.forEachId(this, ids, fn); },
+  _actionTargetIds(contextId) { return DownloadsSelection.actionTargetIds(this, contextId); },
+  _asIds(x) { return DownloadsSelection.asIds(this, x); },
+  async _forEachId(ids, fn) { return DownloadsSelection.forEachId(this, ids, fn); },
 
   renameTask(id) { return DownloadsActions.renameTask(this, id); },
   openSpeedLimit(id) { return DownloadsActions.openSpeedLimit(this, id); },
@@ -502,12 +502,12 @@ const App = {
   _updateBadge() { DownloadsView.updateBadge(this); },
   _updateCounts() { DownloadsView.updateCounts(this); },
   _showSkeletons() { DownloadsView.showSkeletons(this); },
-  _renderQueueStrip() { DownloadsView.renderQueueStrip(this); },
-  async _editGlobalLimit() { return DownloadsView.editGlobalLimit(this); },
-  _scheduleLabel(s) { return DownloadsView.scheduleLabel(this, s); },
-  async _editScheduler() { return DownloadsView.editScheduler(this); },
-  async _toggleShutdown() { return DownloadsView.toggleShutdown(this); },
-  async _cancelShutdown() { return DownloadsView.cancelShutdown(this); },
+  _renderQueueStrip() { DownloadsQueue.renderQueueStrip(this); },
+  async _editGlobalLimit() { return DownloadsQueue.editGlobalLimit(this); },
+  _scheduleLabel(s) { return DownloadsQueue.scheduleLabel(this, s); },
+  async _editScheduler() { return DownloadsQueue.editScheduler(this); },
+  async _toggleShutdown() { return DownloadsQueue.toggleShutdown(this); },
+  async _cancelShutdown() { return DownloadsQueue.cancelShutdown(this); },
 
   // Queue gate — the "stop the queue" / "resume the queue" pair, distinct from
   // pausing individual downloads.
@@ -543,96 +543,14 @@ const App = {
     on("cmdNewDownload", () => this.openNewDownload());
     on("cmdPasteUrl", () => this.pasteFromClipboard());
     on("cmdBatch", () => this.navigate("batch"));
-    on("extPill", () => {
-      // A connected extension opens its management page; a bridge error retries
-      // the status query; otherwise start the guided setup.
-      if (this.state.serverChecking) return;
-      if (this.state.serverStatusError) { this._refreshServerStatus({ quiet: false }); return; }
-      if (this.state.extConnected) this.navigate("browser");
-      else this._setupExtension();
-    });
-
-    this._renderExtPill();
+    ExtensionStatus.bind(this);
+    ExtensionStatus.render(this);
   },
 
-  /** How long a browser capture keeps the extension marked as "connected". */
-  _EXT_FRESH_MS: 5 * 60 * 1000,
-
-  /**
-   * Reflect live extension/server state in the always-visible status pill.
-   *
-   * The live server exposes no "extension installed" flag, so connectivity is
-   * inferred honestly: the extension is considered connected once it has
-   * actually sent us a link within the freshness window.  That is the only
-   * signal that proves the extension is installed *and* paired.
-   */
-  _renderExtPill() {
-    const pill = Utils.$id("extPill");
-    if (!pill) return;
-    const running = !!this.state.serverRunning;
-    const fresh = !!this.state.extLastSeen &&
-      (Date.now() - this.state.extLastSeen) < this._EXT_FRESH_MS;
-    const connected = running && fresh;
-    this.state.extConnected = connected;
-    const checking = !!this.state.serverChecking;
-    const error = !!this.state.serverStatusError && !checking;
-
-    pill.classList.toggle("on", connected && !checking && !error);
-    pill.classList.toggle("off", !connected && !checking && !error);
-    pill.classList.toggle("busy", checking);
-    pill.classList.toggle("error", error);
-    pill.setAttribute("aria-busy", String(checking));
-
-    const title = Utils.$id("extPillTitle");
-    const sub = Utils.$id("extPillSub");
-    const act = Utils.$id("extPillAction");
-    if (!title || !sub || !act) return;
-
-    if (checking) {
-      title.textContent = I18N.t("browser.ext_checking", "Checking extension…");
-      sub.textContent = I18N.t("browser.ext_checking_sub", "Verifying the local connection");
-      act.textContent = I18N.t("browser.ext_checking_action", "Checking…");
-    } else if (error) {
-      title.textContent = I18N.t("browser.ext_error", "Extension status unavailable");
-      sub.textContent = I18N.t("browser.ext_error_sub", "The local bridge did not respond");
-      act.textContent = I18N.t("browser.ext_retry", "Retry");
-    } else if (connected) {
-      title.textContent = I18N.t("browser.ext_on", "Extension connected");
-      sub.textContent = I18N.fmt("browser.ext_last_seen", { age: this._extAgeText() }, "Last link received {age}");
-      act.textContent = I18N.t("browser.manage", "Manage");
-    } else if (running) {
-      title.textContent = I18N.t("browser.ext_waiting", "Waiting for extension");
-      sub.textContent = I18N.t("browser.ext_waiting_sub", "Live server is ready — capture a link to confirm");
-      act.textContent = I18N.t("browser.setup", "Set up");
-    } else {
-      title.textContent = I18N.t("browser.ext_off", "Extension not connected");
-      sub.textContent = I18N.t("browser.ext_off_sub", "Click to set up");
-      act.textContent = I18N.t("browser.setup", "Set up");
-    }
-  },
-
-  _extAgeText() {
-    const ms = Date.now() - (this.state.extLastSeen || 0);
-    if (ms < 60_000) return I18N.t("ext.just_now", "just now");
-    return I18N.fmt("ext.minutes_ago", { n: Math.floor(ms / 60_000) }, "{n} min ago");
-  },
-
-  /** Start the live server and open the guided install flow. */
-  async _setupExtension() {
-    this.navigate("browser");
-    try {
-      if (!this.state.serverRunning) {
-        await API.startLiveServer();
-        await this._refreshServerStatus();
-      }
-      Components.toast(
-        I18N.t("browser.setup_started", "Browser setup"),
-        I18N.t("browser.setup_started_msg", "Press “Install Extension” on the Browser page to finish."),
-        "info", 6000);
-    } catch (e) {
-      API.logJs("setup extension: " + String(e));
-    }
-  },
+  // Extension status lives in features/browser/extension-status.js.  These
+  // delegates preserve the App surface used by events and the command bar.
+  _renderExtPill() { ExtensionStatus.render(this); },
+  _setupExtension() { return ExtensionStatus.setup(this); },
 
   /**
    * Paste a URL straight from the clipboard into the New Download dialog.
@@ -679,232 +597,18 @@ const App = {
   //  Dashboard
   // ══════════════════════════════════════════════════════════════════════
 
-  _startStatsPolling() {
-    let tick = 0;
-    const poll = async () => {
-      try {
-        const [stats, sys] = await Promise.all([API.getStats(), API.getSystemStats()]);
-        if (stats) this._renderStats(stats, sys || {});
-        this._lastStats = stats;
-      } catch {}
-      // Refresh the extension/server state and queue strip roughly every 10s
-      // so a stale "connected" state decays even while the app sits idle.
-      if (++tick % 5 === 0) {
-        this._refreshServerStatus();
-        this._renderQueueStrip();
-        // A group's derived state (a window opening, a slot freeing) changes
-        // with no project mutation behind it, so it is re-read on the same
-        // cadence rather than waiting for an event that will never arrive.
-        if (typeof Groups !== "undefined") Groups.refresh();
-      }
-      setTimeout(poll, 2000);
-    };
-    poll();
-  },
-
-  _startSparkline() {
-    const canvas = Utils.$id("speedSpark");
-    if (canvas) this._spark = Components.sparkline(canvas);
-    const sideCanvas = Utils.$id("sideSpeedSpark");
-    this._sideSpark = sideCanvas ? Components.sparkline(sideCanvas, {
-      points: 40, stroke: "var(--accent)", fill: true,
-    }) : null;
-    this._peakSpeedBps = 0;
-    this._renderSpeedMonitor();
-    setInterval(() => {
-      // One bounded sample per second from the same live task snapshots the
-      // rest of the UI uses.  No second speed-measurement system.
-      const v = this._liveTotalSpeed();
-      if (this._spark) this._spark.push(v);
-      if (this._sideSpark) this._sideSpark.push(v);
-    }, 1000);
-  },
-
-  /**
-   * Combined throughput of everything currently transferring.
-   *
-   * Derived from the live task snapshots the event loop already receives
-   * (~5 Hz), not from the 2 s statistics poll.  The polled figure was correct
-   * but arrived up to two seconds late, so the header speed visibly lagged the
-   * per-row speeds beside it.
-   */
-  _liveTotalSpeed() {
-    let total = 0;
-    const tasks = this.state.downloads || {};
-    for (const id in tasks) {
-      const t = tasks[id];
-      if (t && t.state === "Downloading") total += t.speed_bps || 0;
-    }
-    return total;
-  },
-
-  /**
-   * Repaint the two combined-speed readouts from live task data.
-   *
-   * Throttled to ~4 Hz: the event loop can deliver several updates per frame
-   * when many downloads are active, and the number only needs to look live.
-   */
-  _renderLiveSpeed() {
-    if (this._speedTimer) return;
-    this._speedTimer = setTimeout(() => {
-      this._speedTimer = null;
-      const total = this._liveTotalSpeed();
-      const set = (id, val) => {
-        const el = Utils.$id(id);
-        if (el && el.textContent !== String(val)) el.textContent = val;
-      };
-      set("stSpeed", Utils.formatSpeed(total));
-      this._renderSpeedMonitor(total);
-      if (this._lastStats) this._lastStats.total_speed_bps = total;
-    }, 250);
-  },
-
-  /** Compact value for the collapsed sidebar rail ("57.6M", "850K"). */
-  _compactSpeed(bps) {
-    if (!bps || bps <= 0) return "0";
-    return this._compactSize(bps);
-  },
-
-  _compactSize(bytes) {
-    if (!bytes || bytes <= 0) return "0B";
-    const text = Utils.formatSize(bytes);
-    const m = text.match(/^([\d.]+)\s*([KMGTP]?)B$/);
-    if (!m) return text.replace(" ", "");
-    return m[1] + (m[2] || "B");
-  },
-
-  /**
-   * Repaint the existing sidebar speed monitor from live task snapshots and
-   * the app's real queue/settings state.
-   */
-  _renderSpeedMonitor(total) {
-    const root = Utils.$id("sideSpeed");
-    if (!root) return;
-    const bps = Number(total) || this._liveTotalSpeed();
-    if (bps > (this._peakSpeedBps || 0)) this._peakSpeedBps = bps;
-
-    const paused = !!this.state.queuePaused;
-    const state = bps > 0 ? "live" : (paused ? "paused" : "idle");
-    const stateLabel = state === "live"
-      ? I18N.t("speed.live", "Live")
-      : state === "paused"
-        ? I18N.t("speed.paused", "Paused")
-        : I18N.t("speed.idle", "Idle");
-
-    root.dataset.state = state;
-    const set = (id, val, title) => {
-      const el = Utils.$id(id);
-      if (!el) return;
-      if (el.textContent !== String(val)) el.textContent = val;
-      if (title != null) el.title = title;
-    };
-    set("sidebarSpeedVal", Utils.formatSpeed(bps));
-    set("sidebarSpeedCompact", this._compactSpeed(bps), Utils.formatSpeed(bps));
-    set("sideSpeedState", stateLabel);
-    root.setAttribute("aria-label", `${I18N.t("sidebar.total_speed", "Total speed")} ${Utils.formatSpeed(bps)} - ${stateLabel}`);
-
-    const tasks = Object.values(this.state.downloads || {});
-    const ACTIVE = ["Downloading", "Analyzing", "Starting", "Merging", "Verifying"];
-    set("sidebarActiveCount", tasks.filter((t) => ACTIVE.includes(t.state)).length);
-    const peak = Utils.formatSpeed(this._peakSpeedBps || 0);
-    set("sidebarPeakSpeed", this._compactSpeed(this._peakSpeedBps || 0), peak);
-    const sys = this._lastSysStats || {};
-    const session = sys.session_downloaded_display || "0 B";
-    set("sidebarSessionData", this._compactSize(sys.session_downloaded || 0), session);
-
-    const limit = Number((this.state.settings && this.state.settings.max_speed_bps) || 0);
-    const limitItem = Utils.$id("sidebarLimitItem");
-    if (limitItem) {
-      limitItem.hidden = !(limit > 0);
-      if (limit > 0) {
-        set("sidebarSpeedLimit", this._compactSpeed(limit), Utils.formatSpeed(limit));
-        limitItem.title = I18N.fmt("speed.limit_value", { speed: Utils.formatSpeed(limit) },
-          "Speed limit {speed}");
-      }
-    }
-
-    if (this._sideSpark) {
-      const stroke = state === "paused"
-        ? "var(--warning)"
-        : state === "idle" ? "var(--text-3)" : "var(--accent)";
-      this._sideSpark.setStroke(stroke);
-    }
-  },
-
-  _renderStats(stats, sys) {
-    this._lastSysStats = sys || {};
-    const today = this.state.history.filter((h) => Utils.isToday(h.finished));
-    const todayBytes = today.reduce((s, h) => s + (h.size_bytes || 0), 0);
-    const set = (id, val) => { const el = Utils.$id(id); if (el && el.textContent !== String(val)) el.textContent = val; };
-
-    if (!this._statsAnimated) {
-      this._statsAnimated = true;
-      Components.countUp(Utils.$id("stToday"), today.length);
-      Components.countUp(Utils.$id("stActive"), stats.running || 0);
-      Components.countUp(Utils.$id("stDone"), stats.completed || 0);
-      Components.countUp(Utils.$id("stFailed"), stats.failed || 0);
-    } else {
-      set("stToday", today.length);
-      set("stActive", stats.running || 0);
-      set("stDone", stats.completed || 0);
-      set("stFailed", stats.failed || 0);
-    }
-    set("stTodaySub", I18N.fmt("fmt.downloaded", { size: Utils.formatSize(todayBytes) }));
-    set("stActiveSub", I18N.fmt("fmt.in_queue", { n: stats.queued || 0 }));
-    // Combined speed comes from the live task snapshots rather than the polled
-    // total, so it matches the per-row numbers instead of trailing them.
-    set("stSpeed", Utils.formatSpeed(this._liveTotalSpeed()));
-    set("stSpeedPeak", I18N.fmt("fmt.connections_live", { n: stats.running || 0, s: stats.running === 1 ? "" : "s" }));
-    set("stNetwork", sys.session_downloaded_display || "0 B");
-    // A missing/unreachable download folder now reports "unknown" instead of
-    // zero, so "0 B free" is never shown for a disk we could not query.
-    set("stDisk", sys.disk_total ? sys.disk_free_display : I18N.t("fmt.unknown", "—"));
-    set("stDiskSub", sys.disk_total ? I18N.fmt("fmt.of_used", { used: sys.disk_used_display, total: sys.disk_total_display }) : "");
-
-    const ring = Utils.$id("diskRing");
-    if (ring && sys.disk_total) {
-      const pct = Utils.clamp(sys.disk_percent || 0, 0, 100);
-      ring.style.setProperty("--p", pct);
-      ring.classList.toggle("warn", pct > 90);
-    }
-    const sbSpeed = Utils.$id("sidebarSpeedVal");
-    if (sbSpeed) sbSpeed.textContent = Utils.formatSpeed(this._liveTotalSpeed());
-    this._renderSpeedMonitor();
-    this._paintStatusBar(sys);
-  },
-
-  /**
-   * Bottom strip for the Downloads workspace. Everything here is evidence the
-   * app already has: task totals, the queue gate, and the psutil-backed system
-   * stats poll. Missing values are shown as "-", never invented.
-   */
-  _paintStatusBar(sys) {
-    const bar = Utils.$id("dlStatusBar");
-    if (!bar) return;
-    const s = sys || this._lastSysStats || {};
-    const tasks = (typeof DownloadsView !== "undefined")
-      ? DownloadsView.groupTasks(this)
-      : Object.values(this.state.downloads || {});
-    const count = tasks.length;
-    const total = tasks.reduce((n, t) => n + (Number(t.total) || 0), 0);
-    const set = (id, val) => {
-      const el = Utils.$id(id);
-      if (el && el.textContent !== String(val)) el.textContent = val;
-    };
-    set("dlStatCount", count);
-    set("dlStatSize", Utils.formatSize(total));
-    set("dlStatRam", typeof s.ram_percent === "number" ? Math.round(s.ram_percent) + "%" : "-");
-    set("dlStatDisk", s.disk_known ? Math.round(s.disk_percent || 0) + "%" : "-");
-
-    const paused = !!this.state.queuePaused;
-    const ready = !!this._lastStats;
-    bar.dataset.state = paused ? "paused" : (ready ? "ready" : "starting");
-    set("dlStatReadyText", paused
-      ? I18N.t("status.queue_paused", "Queue paused")
-      : ready
-        ? I18N.t("status.ready", "Ready")
-        : I18N.t("status.starting", "Starting…"));
-  },
+  // Runtime stats, live speed samples, sidebar monitor and bottom strip live
+  // in features/downloads/runtime-status.js.  These delegates keep App's
+  // existing public surface stable for events and feature modules.
+  _startStatsPolling() { RuntimeStatus.startPolling(this); },
+  _startSparkline() { RuntimeStatus.startSparkline(this); },
+  _liveTotalSpeed() { return RuntimeStatus.liveTotalSpeed(this); },
+  _renderLiveSpeed() { RuntimeStatus.renderLiveSpeed(this); },
+  _compactSpeed(bps) { return RuntimeStatus.compactSpeed(bps); },
+  _compactSize(bytes) { return RuntimeStatus.compactSize(bytes); },
+  _renderSpeedMonitor(total) { RuntimeStatus.renderSpeedMonitor(this, total); },
+  _renderStats(stats, sys) { RuntimeStatus.renderStats(this, stats, sys); },
+  _paintStatusBar(sys) { RuntimeStatus.paintStatusBar(this, sys); },
 
   _renderDashboardLists() {
     if (this.state.page !== "dashboard") return;
@@ -1476,131 +1180,12 @@ const App = {
   //  Browser integration
   // ══════════════════════════════════════════════════════════════════════
 
-  async _refreshServerStatus({ quiet = true } = {}) {
-    if (!quiet) {
-      this.state.serverChecking = true;
-      this._renderExtPill();
-    }
-    try {
-      const st = await API.liveServerStatus();
-      if (!st) throw new Error("no status payload");
-      this._lastServerStatus = st;
-      this.state.serverRunning = st.running;
-      this.state.serverStatusError = false;
-      if (this.state.page === "browser") this._renderBrowser(st);
-    } catch {
-      // A rejected bridge call is a real error, not a stopped server.
-      this.state.serverStatusError = true;
-    } finally {
-      this.state.serverChecking = false;
-      this._renderExtPill();
-    }
+  async _refreshServerStatus(options = {}) {
+    return ExtensionStatus.refresh(this, options);
   },
 
-  _renderBrowser(st) {
-    const orb = Utils.$id("serverOrb");
-    const status = Utils.$id("serverStatusText");
-    const addr = Utils.$id("serverAddr");
-    const token = Utils.$id("serverToken");
-    const btn = Utils.$id("btnServerToggle");
-    orb.className = "server-orb " + (st.running ? "on" : "off");
-    status.textContent = st.running ? I18N.t("browser.server_running", "Live server is running") : I18N.t("browser.server_stopped", "Live server is stopped");
-    addr.textContent = st.running ? `http://${st.host}:${st.port}` : "—";
-    token.textContent = st.running ? st.token : "—";
-    btn.innerHTML = st.running
-      ? `${Utils.icon("stop", 15)} ${I18N.t("browser.stop_server", "Stop server")}`
-      : `${Utils.icon("power", 15)} ${I18N.t("browser.start_server", "Start server")}`;
-    btn.classList.toggle("btn-danger", st.running);
-    btn.classList.toggle("btn-primary", !st.running);
-  },
-
-  _bindBrowserPage() {
-    Utils.$id("btnServerToggle").addEventListener("click", async () => {
-      const btn = Utils.$id("btnServerToggle");
-      btn.disabled = true;
-      if (this.state.serverRunning) {
-        await API.stopLiveServer();
-        Components.toast(I18N.t("toast.server_stopped", "Server stopped"), "", "info");
-      } else {
-        const ok = await API.startLiveServer();
-        Components.toast(ok ? I18N.t("toast.server_started", "Server started") : I18N.t("toast.server_start_failed", "Start failed"),
-          ok ? I18N.t("toast.server_started_msg", "The extension can now connect") : I18N.t("toast.server_start_failed_msg", "The port may already be in use"), ok ? "success" : "error");
-      }
-      btn.disabled = false;
-      await this._refreshServerStatus();
-    });
-
-    Utils.$id("btnCopyAddr").addEventListener("click", async () => {
-      const text = Utils.$id("serverAddr").textContent;
-      if (text && text !== "—") {
-        try { await navigator.clipboard.writeText(text); Components.toast(I18N.t("toast.copied", "Copied"), text, "info", 2000); } catch {}
-      }
-    });
-
-    Utils.$id("btnCreateExt").addEventListener("click", async () => {
-      const path = await API.createExtension();
-      if (path) Components.toast(I18N.t("toast.extension_created", "Extension created"), path, "success", 6500);
-    });
-
-    Utils.$id("btnInstallExt").addEventListener("click", async () => {
-      const btn = Utils.$id("btnInstallExt");
-      btn.disabled = true;
-      const res = await API.installExtension();
-      if (res && res.status === "busy") {
-        Components.toast(I18N.t("ext_install.busy", "Already installing…"), "", "info", 2000);
-        btn.disabled = false;
-        return;
-      }
-      Components.toast(I18N.t("ext_install.title", "Installing extension…"), I18N.t("ext_install.stage.locating", "Locating the N13 extension…"), "info", 2600);
-      this.state.extInstalling = true;
-      // Safety valve: if no ext_install_done event arrived, stop claiming an
-      // install is in flight and re-enable the button. The old inverted check
-      // only fired when the install had *already* finished, so a hung install
-      // left the button disabled for the rest of the session.
-      setTimeout(() => {
-        if (this.state.extInstalling) {
-          this.state.extInstalling = false;
-          btn.disabled = false;
-        }
-      }, 30000);
-    });
-
-    Utils.$id("btnRepairExt").addEventListener("click", async () => {
-      const btn = Utils.$id("btnRepairExt");
-      btn.disabled = true;
-      Components.toast(
-        I18N.t("ext_repair.title", "Repairing extension…"),
-        I18N.t("ext_repair.msg", "Rebuilding the extension folder from the bundled template."),
-        "info", 2400);
-      try {
-        const res = await API.repairExtension();
-        if (res && res.ok) {
-          Components.toast(I18N.t("toast.ext_repaired", "Extension repaired"), res.path || "", "success", 6500);
-        } else {
-          Components.toast(
-            I18N.t("toast.ext_repair_failed", "Repair failed"),
-            (res && res.reason) || I18N.t("toast.ext_repair_failed_msg", "The extension folder could not be rebuilt."),
-            "error", 6500);
-        }
-      } catch (e) {
-        // Keep the exception in the log where it is useful; a toast is not the
-        // place for a stack-trace-shaped string like "TypeError: ...".
-        API.logJs("repair extension: " + String(e));
-        Components.toast(
-          I18N.t("toast.ext_repair_failed", "Repair failed"),
-          I18N.t("toast.ext_repair_failed_msg", "The extension folder could not be rebuilt."),
-          "error", 6500);
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    Utils.$id("btnRegProtocol").addEventListener("click", async () => {
-      const ok = await API.registerProtocol();
-      Components.toast(ok ? I18N.t("toast.protocol_registered", "Protocol registered") : I18N.t("toast.protocol_failed", "Registration failed"),
-        ok ? I18N.t("toast.protocol_registered_msg", "dldm:// links now open in N13") : I18N.t("toast.protocol_failed_msg", "Try running as administrator"), ok ? "success" : "error");
-    });
-  },
+  _renderBrowser(st) { BrowserPage.render(this, st); },
+  _bindBrowserPage() { BrowserPage.bind(this); },
 
   //  Settings
   // ══════════════════════════════════════════════════════════════════════
@@ -1615,15 +1200,15 @@ const App = {
   _wireSettingsRail(container) { return SettingsUI._wireSettingsRail.call(this, container); },
   _fieldHtml(f, s, ctx) { return SettingsUI._fieldHtml.call(this, f, s, ctx); },
   _wireSettings(container, s) { return SettingsUI._wireSettings.call(this, container, s); },
-  async _wireUpdatePanel(container) { return SettingsUI._wireUpdatePanel.call(this, container); },
-  _renderSkippedRow() { return SettingsUI._renderSkippedRow.call(this); },
-  _updateErrorText(err) { return SettingsUI._updateErrorText.call(this, err); },
-  _updateProgressText(p) { return SettingsUI._updateProgressText.call(this, p); },
-  _applyUpdateState(state, opts) { return SettingsUI._applyUpdateState.call(this, state, opts); },
-  async _showUpdateDialog(release) { return SettingsUI._showUpdateDialog.call(this, release); },
-  _syncUpdateDialog(state) { return SettingsUI._syncUpdateDialog.call(this, state); },
-  async _confirmInstallUpdate() { return SettingsUI._confirmInstallUpdate.call(this); },
-  async _maybeCheckUpdates() { return SettingsUI._maybeCheckUpdates.call(this); },
+  async _wireUpdatePanel(container) { return SettingsUpdate._wireUpdatePanel.call(this, container); },
+  _renderSkippedRow() { return SettingsUpdate._renderSkippedRow.call(this); },
+  _updateErrorText(err) { return SettingsUpdate._updateErrorText.call(this, err); },
+  _updateProgressText(p) { return SettingsUpdate._updateProgressText.call(this, p); },
+  _applyUpdateState(state, opts) { return SettingsUpdate._applyUpdateState.call(this, state, opts); },
+  async _showUpdateDialog(release) { return SettingsUpdate._showUpdateDialog.call(this, release); },
+  _syncUpdateDialog(state) { return SettingsUpdate._syncUpdateDialog.call(this, state); },
+  async _confirmInstallUpdate() { return SettingsUpdate._confirmInstallUpdate.call(this); },
+  async _maybeCheckUpdates() { return SettingsUpdate._maybeCheckUpdates.call(this); },
   async _initRulesManager(container) { return SettingsUI._initRulesManager.call(this, container); },
 
   // ══════════════════════════════════════════════════════════════════════

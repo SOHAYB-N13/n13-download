@@ -379,6 +379,38 @@ try {
               <p data-i18n="dl.lead">Manage your downloads efficiently</p>
             </div>
           </div>
+
+          <!-- Download automation: the schedule window and the
+               shutdown-after-download preference, one glance each.  Both are
+               quick views of existing settings; the value lines are owned by
+               DownloadsQueue.renderQueueStrip(). -->
+          <div class="dl-automation" id="dlAutomation" role="group"
+               aria-label="Download automation" data-i18n-aria-label="queue.automation">
+            <button class="dl-auto-row" id="qsSchedBtn" type="button"
+                    aria-haspopup="dialog" data-i18n-tip="queue.scheduler_tip">
+              <span class="dl-auto-ico" aria-hidden="true">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10.5h17"/><path d="M12 14v3.2l2.2 1.3"/></svg>
+              </span>
+              <span class="dl-auto-label" data-i18n="queue.sched_card">Schedule</span>
+              <span class="dl-auto-value" id="qsSchedValue">Off</span>
+              <span class="dl-auto-chevron" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+              </span>
+            </button>
+
+            <span class="dl-auto-sep" aria-hidden="true"></span>
+
+            <button class="dl-auto-row" id="qsShutdownBtn" type="button"
+                    aria-pressed="false" data-i18n-tip="queue.auto_shutdown_tip">
+              <span class="dl-auto-ico" aria-hidden="true">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"/><path d="M6.3 6.2a8 8 0 1 0 11.4 0"/></svg>
+              </span>
+              <span class="dl-auto-label" data-i18n="queue.shutdown_card">Shutdown</span>
+              <span class="dl-auto-value" id="qsShutdownValue">Off</span>
+              <span class="dl-auto-switch" aria-hidden="true"><i></i></span>
+            </button>
+          </div>
+
           <div class="dl-heading-actions">
             <div class="dl-picker dl-group-picker" id="dlGroupPicker">
               <button class="dl-picker-btn" id="dlGroupTrigger" type="button"
@@ -471,22 +503,13 @@ try {
 
         <!-- Bulk actions. Only actions valid for the current selection are
              enabled; clear-completed/clear-failed use the real row states. -->
-        <!-- Queue summary: active / waiting / priority / scheduler -->
+        <!-- Queue constraints: the global speed limit, shown only while one
+             is set.  Scheduler and auto-shutdown live in the heading cards. -->
         <div class="queue-strip" id="queueStrip" aria-label="Queue status" data-i18n-aria-label="landmark.queue_status" hidden>
           <div class="qs-item" id="qsLimitWrap" hidden>
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4"/><circle cx="12" cy="12" r="3.4"/></svg>
             <span class="qs-lbl" data-i18n="queue.speed_limit">Global limit</span>
             <button class="qs-btn" id="qsLimitBtn" data-i18n-tip="queue.change_limit">Unlimited</button>
-          </div>
-          <div class="qs-item" id="qsSchedWrap" hidden>
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M8 3v4M16 3v4M3.5 10.5h17"/></svg>
-            <span class="qs-lbl" data-i18n="queue.scheduler">Scheduler</span>
-            <button class="qs-btn" id="qsSchedBtn" data-i18n-tip="queue.scheduler_tip">Off</button>
-          </div>
-          <div class="qs-item" id="qsShutdownWrap" hidden>
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"/><path d="M6.3 6.2a8 8 0 1 0 11.4 0"/></svg>
-            <span class="qs-lbl" data-i18n="queue.auto_shutdown">Auto shutdown</span>
-            <button class="qs-btn" id="qsShutdownBtn" data-i18n-tip="queue.auto_shutdown_tip">Off</button>
           </div>
           <span class="qs-spacer"></span>
         </div>
@@ -554,8 +577,9 @@ try {
       </section>
 
       <!-- ── Queue ─────────────────────────────────────────────────── -->
-      <!-- Rendered entirely by js/queue.js so the queue experience stays a
-           self-contained module rather than growing this file. -->
+      <!-- Rendered entirely by js/features/queue/queue.js so the queue
+           experience stays a self-contained module rather than growing this
+           file. -->
       <section class="page" id="page-queue" aria-label="Queue" data-i18n-aria-label="nav.queue">
         <div class="queue-view" id="queueView"></div>
       </section>
@@ -870,8 +894,14 @@ try {
 <script src="js/core/shortcuts.js"></script>
 <script src="js/features/downloads/downloads-view.js"></script>
 <script src="js/features/downloads/downloads-actions.js"></script>
+<script src="js/features/downloads/selection.js"></script>
+<script src="js/features/downloads/queue-strip.js"></script>
+<script src="js/features/downloads/runtime-status.js"></script>
+<script src="js/features/browser/extension-status.js"></script>
+<script src="js/features/browser/browser-page.js"></script>
 <script src="js/features/add-download/add-download.js"></script>
 <script src="js/features/settings/settings.js"></script>
+<script src="js/features/settings/settings-update.js"></script>
 <script src="js/features/groups/groups-model.js"></script>
 <script src="js/features/groups/groups-view.js"></script>
 <script src="js/features/groups/group-dialogs.js"></script>
@@ -879,6 +909,6 @@ try {
 <script src="js/features/batch/scan-results.js"></script>
 <script src="js/features/scheduling/scheduled-panel.js"></script>
 <script src="js/app.js"></script>
-<script src="js/queue.js"></script>
+<script src="js/features/queue/queue.js"></script>
 </body>
 </html>

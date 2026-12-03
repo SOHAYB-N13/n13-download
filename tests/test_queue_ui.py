@@ -1,4 +1,5 @@
-"""Headless render + interaction test for the Queue page (js/queue.js).
+"""Headless render + interaction test for the Queue page
+(js/features/queue/queue.js).
 
 Builds a temporary preview page from the real `index.html` with a stubbed
 `window.pywebview.api`, loads it in headless Chrome, drives it through the

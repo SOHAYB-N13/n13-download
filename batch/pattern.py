@@ -8,10 +8,9 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 from typing import Callable, List, Optional, Tuple
 
-from rich.columns import Columns
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Confirm, Prompt
+from rich.prompt import Prompt
 from rich.rule import Rule
 from rich.table import Table
 

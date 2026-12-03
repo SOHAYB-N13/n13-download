@@ -24,7 +24,6 @@ from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.rule import Rule
 from rich.table import Table
-from rich.text import Text
 
 from batch.pattern import batch_download_by_pattern, batch_download_urls
 from batch.sources import import_urls_from_file

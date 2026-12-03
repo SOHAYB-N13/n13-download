@@ -153,7 +153,7 @@ const Nav = {
       if (typeof ScheduledPanel !== "undefined") ScheduledPanel.render(app);
       app._renderDownloads(true);
     }
-    // The Queue page owns its own rendering (js/queue.js).
+    // The Queue page owns its own rendering (js/features/queue/queue.js).
     if (page === "queue" && typeof Queue !== "undefined") Queue.render();
     // The group selector on the Batch page fills from the shared project list;
     // refresh it on entry so it is never stale after a group change elsewhere.

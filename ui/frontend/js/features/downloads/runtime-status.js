@@ -1,0 +1,229 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   N13 Download Manager — Runtime status and speed monitor
+   ═══════════════════════════════════════════════════════════════════════════
+
+   Owns the two-second statistics poll, the live speed samples, the sidebar
+   speed monitor and the compact Downloads status strip.  It reads task
+   snapshots and the psutil-backed system statistics; it never performs a
+   transfer or changes engine state.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* global Utils, I18N, API, Components, Groups, DownloadsView */
+
+const RuntimeStatus = {
+  startPolling(app) {
+    let tick = 0;
+    const poll = async () => {
+      try {
+        const [stats, sys] = await Promise.all([API.getStats(), API.getSystemStats()]);
+        if (stats) this.renderStats(app, stats, sys || {});
+        app._lastStats = stats;
+      } catch {}
+      // Refresh the extension/server state and queue strip roughly every 10s
+      // so a stale "connected" state decays even while the app sits idle.
+      if (++tick % 5 === 0) {
+        app._refreshServerStatus();
+        app._renderQueueStrip();
+        // A group's derived state (a window opening, a slot freeing) changes
+        // with no project mutation behind it, so it is re-read on the same
+        // cadence rather than waiting for an event that will never arrive.
+        if (typeof Groups !== "undefined") Groups.refresh();
+      }
+      setTimeout(poll, 2000);
+    };
+    poll();
+  },
+
+  startSparkline(app) {
+    const canvas = Utils.$id("speedSpark");
+    if (canvas) app._spark = Components.sparkline(canvas);
+    const sideCanvas = Utils.$id("sideSpeedSpark");
+    app._sideSpark = sideCanvas ? Components.sparkline(sideCanvas, {
+      points: 40, stroke: "var(--accent)", fill: true,
+    }) : null;
+    app._peakSpeedBps = 0;
+    this.renderSpeedMonitor(app);
+    setInterval(() => {
+      // One bounded sample per second from the same live task snapshots the
+      // rest of the UI uses.  No second speed-measurement system.
+      const v = this.liveTotalSpeed(app);
+      if (app._spark) app._spark.push(v);
+      if (app._sideSpark) app._sideSpark.push(v);
+    }, 1000);
+  },
+
+  /**
+   * Combined throughput of everything currently transferring.
+   *
+   * Derived from the live task snapshots the event loop already receives
+   * (~5 Hz), not from the 2 s statistics poll.
+   */
+  liveTotalSpeed(app) {
+    let total = 0;
+    const tasks = app.state.downloads || {};
+    for (const id in tasks) {
+      const t = tasks[id];
+      if (t && t.state === "Downloading") total += t.speed_bps || 0;
+    }
+    return total;
+  },
+
+  renderLiveSpeed(app) {
+    if (app._speedTimer) return;
+    app._speedTimer = setTimeout(() => {
+      app._speedTimer = null;
+      const total = this.liveTotalSpeed(app);
+      const set = (id, val) => {
+        const el = Utils.$id(id);
+        if (el && el.textContent !== String(val)) el.textContent = val;
+      };
+      set("stSpeed", Utils.formatSpeed(total));
+      this.renderSpeedMonitor(app, total);
+      if (app._lastStats) app._lastStats.total_speed_bps = total;
+    }, 250);
+  },
+
+  /** Compact value for the collapsed sidebar rail ("57.6M", "850K"). */
+  compactSpeed(bps) {
+    if (!bps || bps <= 0) return "0";
+    return this.compactSize(bps);
+  },
+
+  compactSize(bytes) {
+    if (!bytes || bytes <= 0) return "0B";
+    const text = Utils.formatSize(bytes);
+    const m = text.match(/^([\d.]+)\s*([KMGTP]?)B$/);
+    if (!m) return text.replace(" ", "");
+    return m[1] + (m[2] || "B");
+  },
+
+  /** Repaint the existing sidebar speed monitor from live task snapshots. */
+  renderSpeedMonitor(app, total) {
+    const root = Utils.$id("sideSpeed");
+    if (!root) return;
+    const bps = Number(total) || this.liveTotalSpeed(app);
+    if (bps > (app._peakSpeedBps || 0)) app._peakSpeedBps = bps;
+
+    const paused = !!app.state.queuePaused;
+    const state = bps > 0 ? "live" : (paused ? "paused" : "idle");
+    const stateLabel = state === "live"
+      ? I18N.t("speed.live", "Live")
+      : state === "paused"
+        ? I18N.t("speed.paused", "Paused")
+        : I18N.t("speed.idle", "Idle");
+
+    root.dataset.state = state;
+    const set = (id, val, title) => {
+      const el = Utils.$id(id);
+      if (!el) return;
+      if (el.textContent !== String(val)) el.textContent = val;
+      if (title != null) el.title = title;
+    };
+    set("sidebarSpeedVal", Utils.formatSpeed(bps));
+    set("sidebarSpeedCompact", this.compactSpeed(bps), Utils.formatSpeed(bps));
+    set("sideSpeedState", stateLabel);
+    root.setAttribute("aria-label", `${I18N.t("sidebar.total_speed", "Total speed")} ${Utils.formatSpeed(bps)} - ${stateLabel}`);
+
+    const tasks = Object.values(app.state.downloads || {});
+    const ACTIVE = ["Downloading", "Analyzing", "Starting", "Merging", "Verifying"];
+    set("sidebarActiveCount", tasks.filter((t) => ACTIVE.includes(t.state)).length);
+    const peak = Utils.formatSpeed(app._peakSpeedBps || 0);
+    set("sidebarPeakSpeed", this.compactSpeed(app._peakSpeedBps || 0), peak);
+    const sys = app._lastSysStats || {};
+    const session = sys.session_downloaded_display || "0 B";
+    set("sidebarSessionData", this.compactSize(sys.session_downloaded || 0), session);
+
+    const limit = Number((app.state.settings && app.state.settings.max_speed_bps) || 0);
+    const limitItem = Utils.$id("sidebarLimitItem");
+    if (limitItem) {
+      limitItem.hidden = !(limit > 0);
+      if (limit > 0) {
+        set("sidebarSpeedLimit", this.compactSpeed(limit), Utils.formatSpeed(limit));
+        limitItem.title = I18N.fmt("speed.limit_value", { speed: Utils.formatSpeed(limit) },
+          "Speed limit {speed}");
+      }
+    }
+
+    if (app._sideSpark) {
+      const stroke = state === "paused"
+        ? "var(--warning)"
+        : state === "idle" ? "var(--text-3)" : "var(--accent)";
+      app._sideSpark.setStroke(stroke);
+    }
+  },
+
+  renderStats(app, stats, sys) {
+    app._lastSysStats = sys || {};
+    const today = app.state.history.filter((h) => Utils.isToday(h.finished));
+    const todayBytes = today.reduce((s, h) => s + (h.size_bytes || 0), 0);
+    const set = (id, val) => { const el = Utils.$id(id); if (el && el.textContent !== String(val)) el.textContent = val; };
+
+    if (!app._statsAnimated) {
+      app._statsAnimated = true;
+      Components.countUp(Utils.$id("stToday"), today.length);
+      Components.countUp(Utils.$id("stActive"), stats.running || 0);
+      Components.countUp(Utils.$id("stDone"), stats.completed || 0);
+      Components.countUp(Utils.$id("stFailed"), stats.failed || 0);
+    } else {
+      set("stToday", today.length);
+      set("stActive", stats.running || 0);
+      set("stDone", stats.completed || 0);
+      set("stFailed", stats.failed || 0);
+    }
+    set("stTodaySub", I18N.fmt("fmt.downloaded", { size: Utils.formatSize(todayBytes) }));
+    set("stActiveSub", I18N.fmt("fmt.in_queue", { n: stats.queued || 0 }));
+    // Combined speed comes from the live task snapshots rather than the polled
+    // total, so it matches the per-row numbers instead of trailing them.
+    set("stSpeed", Utils.formatSpeed(this.liveTotalSpeed(app)));
+    set("stSpeedPeak", I18N.fmt("fmt.connections_live", { n: stats.running || 0, s: stats.running === 1 ? "" : "s" }));
+    set("stNetwork", sys.session_downloaded_display || "0 B");
+    // A missing/unreachable download folder now reports "unknown" instead of
+    // zero, so "0 B free" is never shown for a disk we could not query.
+    set("stDisk", sys.disk_total ? sys.disk_free_display : I18N.t("fmt.unknown", "-"));
+    set("stDiskSub", sys.disk_total ? I18N.fmt("fmt.of_used", { used: sys.disk_used_display, total: sys.disk_total_display }) : "");
+
+    const ring = Utils.$id("diskRing");
+    if (ring && sys.disk_total) {
+      const pct = Utils.clamp(sys.disk_percent || 0, 0, 100);
+      ring.style.setProperty("--p", pct);
+      ring.classList.toggle("warn", pct > 90);
+    }
+    const sbSpeed = Utils.$id("sidebarSpeedVal");
+    if (sbSpeed) sbSpeed.textContent = Utils.formatSpeed(this.liveTotalSpeed(app));
+    this.renderSpeedMonitor(app);
+    this.paintStatusBar(app, sys);
+  },
+
+  /**
+   * Bottom strip for the Downloads workspace. Everything here is evidence the
+   * app already has: task totals, the queue gate, and the psutil-backed system
+   * stats poll. Missing values are shown as "-", never invented.
+   */
+  paintStatusBar(app, sys) {
+    const bar = Utils.$id("dlStatusBar");
+    if (!bar) return;
+    const s = sys || app._lastSysStats || {};
+    const tasks = (typeof DownloadsView !== "undefined")
+      ? DownloadsView.groupTasks(app)
+      : Object.values(app.state.downloads || {});
+    const count = tasks.length;
+    const total = tasks.reduce((n, t) => n + (Number(t.total) || 0), 0);
+    const set = (id, val) => {
+      const el = Utils.$id(id);
+      if (el && el.textContent !== String(val)) el.textContent = val;
+    };
+    set("dlStatCount", count);
+    set("dlStatSize", Utils.formatSize(total));
+    set("dlStatRam", typeof s.ram_percent === "number" ? Math.round(s.ram_percent) + "%" : "-");
+    set("dlStatDisk", s.disk_known ? Math.round(s.disk_percent || 0) + "%" : "-");
+
+    const paused = !!app.state.queuePaused;
+    const ready = !!app._lastStats;
+    bar.dataset.state = paused ? "paused" : (ready ? "ready" : "starting");
+    set("dlStatReadyText", paused
+      ? I18N.t("status.queue_paused", "Queue paused")
+      : ready
+        ? I18N.t("status.ready", "Ready")
+        : I18N.t("status.starting", "Starting."));
+  },
+};
