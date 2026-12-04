@@ -60,14 +60,9 @@ kbd {
   z-index: 0;
   background:
     radial-gradient(640px 420px at 12% -8%, var(--accent-soft), transparent 62%),
-    radial-gradient(720px 480px at 96% 108%, rgba(139, 92, 246, 0.09), transparent 65%);
+    radial-gradient(720px 480px at 96% 108%, var(--violet-soft), transparent 65%);
   opacity: 0.9;
   transition: opacity var(--dur-3);
-}
-[data-theme="light"] .ambient {
-  background:
-    radial-gradient(640px 420px at 12% -8%, rgba(59, 130, 246, 0.1), transparent 62%),
-    radial-gradient(720px 480px at 96% 108%, rgba(139, 92, 246, 0.07), transparent 65%);
 }
 
 /* ── 4. Scrollbars ─────────────────────────────────────────────────────── */
@@ -75,11 +70,9 @@ kbd {
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--text-3) 42%, transparent);
   border-radius: var(--r-pill);
   border: 3px solid transparent;
   background-clip: content-box;
 }
-::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.2); background-clip: content-box; }
-[data-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.16); background-clip: content-box; }
-[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(15, 23, 42, 0.28); background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text-3) 62%, transparent); background-clip: content-box; }

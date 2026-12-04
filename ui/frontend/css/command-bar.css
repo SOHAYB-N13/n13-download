@@ -47,7 +47,7 @@
 /* Must out-specify `.cmd-btn kbd` below — both are (0,1,1), and the generic
    rule is written later, so the primary chip lost its white text and ended up
    dark grey on translucent white over a red gradient (unreadable in light). */
-.cmd-btn.cmd-primary kbd { background: rgba(255, 255, 255, 0.22); color: var(--on-accent); border-color: transparent; }
+.cmd-btn.cmd-primary kbd { background: color-mix(in srgb, var(--on-accent) 22%, transparent); color: var(--on-accent); border-color: transparent; }
 
 .cmd-btn kbd {
   font-family: inherit;
@@ -97,7 +97,7 @@
   flex: none;
   font-size: 11.5px;
   font-weight: 620;
-  color: var(--accent);
+  color: var(--accent-text);
   padding-inline-start: 8px;
   border-inline-start: 1px solid var(--border);
 }

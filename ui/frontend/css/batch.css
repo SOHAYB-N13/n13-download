@@ -61,7 +61,7 @@
   background: var(--bg-elevated);
   box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border);
 }
-.batch-tabs .tab-btn.active .ico { color: var(--accent); }
+.batch-tabs .tab-btn.active .ico { color: var(--accent-text); }
 .batch-tabs .tab-btn:focus-visible { outline-offset: 2px; }
 
 .batch-mode-note {
@@ -89,7 +89,7 @@
   padding: 2px 9px;
   border-radius: var(--r-pill);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 11.5px;
   font-weight: 620;
   line-height: 1.5;
@@ -268,7 +268,7 @@
 .batch-select-option:hover,
 .batch-select-option.is-active { background: var(--bg-hover); }
 .batch-select-option[aria-selected="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 620;
 }
 .batch-select-option[aria-selected="true"]::after {

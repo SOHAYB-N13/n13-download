@@ -9,7 +9,7 @@
    `App._*` delegates keep the original call surface for callers and tests.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* global Utils, API, I18N, Components */
+/* global Utils, API, I18N, Components, AppThemes */
 
 const SettingsUI = {
 
@@ -25,8 +25,7 @@ _settingsDef() {
     {
       id: "appearance", group: "general", icon: "sun", title: st("appearance", "Appearance"),
       fields: [
-        { key: "_theme", label: "Theme", hint: "Interface color scheme", type: "theme" },
-        { key: "_accent", label: "Accent color", hint: "Used for buttons, links and progress", type: "accent" },
+        { key: "_theme", label: "Theme", hint: "Choose a palette for the whole application", type: "theme", wide: true },
       ],
     },
     {
@@ -426,13 +425,34 @@ _fieldHtml(f, s, ctx) {
     const txt = Object.keys(exts).length ? JSON.stringify(exts, null, 1) : "";
     ctl = `<textarea class="input textarea mono" data-catexts rows="4" spellcheck="false" placeholder='{"${I18N.t("category.Videos", "Videos")}": ["mp4", "mkv"]}'>${Utils.escapeHtml(txt)}</textarea>`;
   } else if (f.type === "theme") {
-    ctl = `<div class="seg" role="radiogroup" aria-label="${Utils.escapeHtml(label)}">
-        <button class="seg-btn ${this.state.theme === "dark" ? "active" : ""}" data-theme="dark" role="radio" aria-checked="${this.state.theme === "dark"}">${Utils.icon("moon", 15)} ${I18N.t("setopt.dark", "Dark")}</button>
-        <button class="seg-btn ${this.state.theme === "light" ? "active" : ""}" data-theme="light" role="radio" aria-checked="${this.state.theme === "light"}">${Utils.icon("sun", 15)} ${I18N.t("setopt.light", "Light")}</button>
-      </div>`;
-  } else if (f.type === "accent") {
-    ctl = `<div class="swatches">${this.accents.map((c) => `
-        <button class="swatch ${this.state.accent.toLowerCase() === c.toLowerCase() ? "active" : ""}" data-color="${c}" style="--sw:${c}" aria-label="${Utils.escapeHtml(I18N.t("set.accent.swatch", "Accent"))} ${c}" aria-pressed="${this.state.accent.toLowerCase() === c.toLowerCase()}"></button>`).join("")}
+    const current = AppThemes.normalize(this.state.theme);
+    const card = (t) => {
+      const on = t.id === current;
+      return `<button type="button" class="theme-card${on ? " active" : ""}" data-theme-choice="${t.id}" data-theme="${t.id}" role="radio" aria-checked="${on}" aria-label="${t.name}">
+          <span class="theme-preview" aria-hidden="true">
+            <span class="theme-preview-side"><span class="theme-preview-dot"></span></span>
+            <span class="theme-preview-main">
+              <span class="theme-preview-bar"></span>
+              <span class="theme-preview-row"></span>
+              <span class="theme-preview-row short"></span>
+            </span>
+          </span>
+          <span class="theme-card-foot">
+            <span class="theme-name">${t.name}</span>
+            <span class="theme-check" aria-hidden="true">${Utils.icon("check", 12)}</span>
+          </span>
+        </button>`;
+    };
+    const group = (mode, title) => {
+      const items = AppThemes.LIST.filter((t) => t.mode === mode);
+      return `<div class="theme-group">
+          <div class="theme-group-title">${title}</div>
+          <div class="theme-grid">${items.map(card).join("")}</div>
+        </div>`;
+    };
+    ctl = `<div class="theme-picker" role="radiogroup" aria-label="${Utils.escapeHtml(label)}">
+        ${group("dark", I18N.t("setopt.dark", "Dark"))}
+        ${group("light", I18N.t("setopt.light", "Light"))}
       </div>`;
   } else if (f.type === "server") {
     ctl = `<button class="btn btn-ghost" id="setGoBrowser">${Utils.icon("external", 15)} ${I18N.t("browser.open_page", "Open Browser page")}</button>`;
@@ -740,28 +760,16 @@ _wireSettings(container, s) {
     });
   });
 
-  // Theme segmented control.
-  Utils.$qa(".seg-btn", container).forEach((btn) => {
+  // Theme picker: selecting a card applies the palette immediately.
+  Utils.$qa(".theme-card", container).forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (this.state.theme === btn.dataset.theme) return;
-      this.toggleTheme();
-      Utils.$qa(".seg-btn", container).forEach((b) => {
-        const on = b.dataset.theme === this.state.theme;
+      const id = AppThemes.normalize(btn.dataset.themeChoice);
+      if (this.state.theme === id) return;
+      this.setTheme(id);
+      Utils.$qa(".theme-card", container).forEach((b) => {
+        const on = b.dataset.themeChoice === AppThemes.normalize(this.state.theme);
         b.classList.toggle("active", on);
         b.setAttribute("aria-checked", String(on));
-      });
-      markSaved("appearance");
-    });
-  });
-
-  // Accent swatches.
-  Utils.$qa(".swatch", container).forEach((sw) => {
-    sw.addEventListener("click", () => {
-      this.setAccent(sw.dataset.color);
-      Utils.$qa(".swatch", container).forEach((b) => {
-        const on = b === sw;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-pressed", String(on));
       });
       markSaved("appearance");
     });

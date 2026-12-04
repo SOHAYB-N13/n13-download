@@ -18,8 +18,11 @@ const App = {
     sortKey: "newest",
     sortDir: -1,
     search: "",
-    theme: "dark",
-    accent: "#EF4444",
+    // Palette id from AppThemes; "dark"/"light" from older configs are mapped
+    // to Crimson/Arctic when preferences are loaded.
+    theme: "crimson",
+    // Retained for backend/config compatibility; the theme owns the accent.
+    accent: "#C42B3F",
     sidebarCollapsed: false,
     serverRunning: false,
     // Set only while a status request is in flight; the pill uses it to show
@@ -69,8 +72,6 @@ const App = {
     settings:  { title: "Settings", sub: "Tune N13 to your workflow" },
     logs:      { title: "Logs", sub: "Application activity" },
   },
-
-  accents: ["#3B82F6", "#8B5CF6", "#14B8A6", "#22C55E", "#F59E0B", "#EC4899", "#EF4444"],
 
   // ══════════════════════════════════════════════════════════════════════
   //  Boot
@@ -162,7 +163,7 @@ const App = {
     try {
       const prefs = await API.getThemeConfig();
       if (prefs) {
-        if (prefs.theme) this.state.theme = prefs.theme;
+        if (prefs.theme) this.state.theme = AppThemes.normalize(prefs.theme);
         if (prefs.accent) this.state.accent = prefs.accent;
         if (typeof prefs.sidebarCollapsed === "boolean") this.state.sidebarCollapsed = prefs.sidebarCollapsed;
         this._applyTheme();
@@ -219,8 +220,22 @@ const App = {
   _hexToRgb(hex) { return Prefs.hexToRgb(hex); },
   _alpha(hex, a) { return Prefs.alpha(hex, a); },
   _mix(hex, amt) { return Prefs.mix(hex, amt); },
-  toggleTheme() { Prefs.toggleTheme(this); },
-  setAccent(color) { Prefs.setAccent(this, color); },
+  toggleTheme() {
+    Prefs.toggleTheme(this);
+    // The settings picker may be on screen; keep its selected card in step
+    // with a change made from the title bar.
+    this._syncThemeCards();
+  },
+  _syncThemeCards() {
+    const current = AppThemes.normalize(this.state.theme);
+    const cards = document.querySelectorAll ? document.querySelectorAll(".theme-card") : [];
+    cards.forEach((card) => {
+      const on = card.dataset.themeChoice === current;
+      card.classList.toggle("active", on);
+      card.setAttribute("aria-checked", String(on));
+    });
+  },
+  setTheme(id) { Prefs.setTheme(this, id); },
 
   // ══════════════════════════════════════════════════════════════════════
   //  Navigation

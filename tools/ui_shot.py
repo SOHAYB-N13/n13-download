@@ -4,7 +4,7 @@ Development aid only — not part of the product or the test suite.  It exists s
 UI work is judged from a rendered screenshot instead of from reading CSS.
 
 Usage:
-    ./.venv/Scripts/python.exe tools/ui_shot.py [--theme dark|light] [--lang en|fa]
+    ./.venv/Scripts/python.exe tools/ui_shot.py [--theme obsidian|crimson|midnight|evergreen|noir|titanium|arctic|ivory] [--lang en|fa]
                                                 [--out DIR] [--page NAME ...]
 
 Requires Chrome or Edge.  Writes one PNG per page plus any console errors to
@@ -123,7 +123,7 @@ SETTINGS = {
     "connection_mode": "auto", "smart_max_connections": 8, "smart_adaptive": True,
     "max_total_connections": 32, "stall_timeout": 20.0, "probe_head_timeout": 2.5,
     "verify_size": True, "auto_categorize": True,
-    "block_private_urls": True, "theme": "dark", "accent": "#EF4444",
+    "block_private_urls": True, "theme": "crimson", "accent": "#C42B3F",
     "clipboard_monitor": True, "notify_on_complete": True,
 }
 
@@ -208,7 +208,7 @@ def _stub(theme: str, lang: str) -> str:
         "projects": PROJECTS, "stats": STATS, "analytics": ANALYTICS,
         "queue": QUEUE_STATUS, "sys": SYSTEM_STATS, "as": AUTO_SHUTDOWN,
         "update": UPDATE_STATE, "scheduled": SCHEDULED,
-        "theme": {"theme": theme, "accent": "#EF4444", "sidebarCollapsed": False},
+        "theme": {"theme": theme, "accent": "#C42B3F", "sidebarCollapsed": False},
     }
     # Raw string: this block is JavaScript.  Without `r`, Python ate the
     # backslashes in `"\\"` and `[\\/]`, which both mangled the path-joining
@@ -363,7 +363,10 @@ def drive(page_file: Path, page: str, out_png: Path, width: int, height: int,
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--theme", default="dark", choices=["dark", "light"])
+    ap.add_argument("--theme", default="crimson", choices=[
+        "obsidian", "crimson", "midnight", "evergreen",
+        "noir", "titanium", "arctic", "ivory",
+    ])
     ap.add_argument("--lang", default="en-US")
     ap.add_argument("--out", default="ui-shots")
     ap.add_argument("--width", type=int, default=1440)

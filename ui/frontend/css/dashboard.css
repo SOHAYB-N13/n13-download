@@ -109,7 +109,7 @@
   border-radius: 8px;
 }
 .stat-ico .ico { width: 15px; height: 15px; }
-.tint-accent { color: var(--accent); background: var(--accent-soft); }
+.tint-accent { color: var(--accent-text); background: var(--accent-soft); }
 .tint-blue { color: var(--info); background: var(--info-soft); }
 .tint-green { color: var(--success); background: var(--success-soft); }
 .tint-red { color: var(--danger); background: var(--danger-soft); }

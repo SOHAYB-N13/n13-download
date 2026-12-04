@@ -116,8 +116,7 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
 .nav-item .ico { width: 19px; height: 19px; transition: transform var(--dur-2) var(--ease-spring); }
 .nav-item:hover { background: var(--bg-hover); color: var(--text-1); }
 .nav-item:hover .ico { transform: scale(1.08); }
-.nav-item.active { background: var(--accent-soft); color: var(--accent); }
-[data-theme="light"] .nav-item.active { color: var(--accent); }
+.nav-item.active { background: var(--accent-soft); color: var(--accent-text); }
 
 .nav-label { transition: opacity var(--dur-2); }
 
@@ -159,7 +158,7 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
 /* A group holding the open page keeps its parent legible without stealing
    the active fill from the actual page row. */
 .nav-group.has-active > .nav-parent { color: var(--text-1); }
-.nav-group.has-active > .nav-parent .ico { color: var(--accent); }
+.nav-group.has-active > .nav-parent .ico { color: var(--accent-text); }
 
 /* 1fr → 0fr animates without measuring; the inner wrapper clips the rows
    and carries the subtle guide line that indents the children. */

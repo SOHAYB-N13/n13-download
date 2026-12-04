@@ -1,5 +1,47 @@
 # N13 Download Manager — Release notes
 
+## v1.5.4 — eight application themes
+
+This release replaces the fixed dark/light appearance and accent picker with a
+complete eight-theme system that controls the whole interface palette.
+
+### Themes
+
+- Eight curated palettes: **Obsidian, Crimson, Midnight, Evergreen, Noir and
+  Titanium** (dark), plus **Arctic and Ivory** (light).
+- One source of truth for every colour token: application, sidebar and content
+  surfaces, cards and elevated panels, text and muted text, borders, buttons,
+  inputs, progress, scrollbars, tooltips, dialogs and focus states.
+- Settings now shows grouped preview cards with dark/light sections, a selected
+  state and a subtle hover/selection animation.
+- Selection applies immediately and is stored in the existing theme preference,
+  so it is restored after restart.
+- Existing installations migrate automatically: the previous `dark` value maps
+  to **Crimson** and `light` maps to **Arctic**, preserving the existing
+  red-accent dark look and the light palette.
+- The title-bar toggle remembers the last dark and last light choice, and its
+  icon follows the active mode.
+- Full right-to-left layout is preserved. Theme names remain proper nouns;
+  the dark/light group labels use the existing translated strings.
+- Contrast checks cover normal text and filled-button labels across all eight
+  palettes at WCAG AA.
+
+### Compatibility
+
+- No changes to the download engine, performance logic, scheduler, automatic
+  shutdown, queue/state logic, database schema, user-data formats, browser
+  extension or Android.
+- Existing settings and user data are preserved. The only stored-value change
+  is the automatic legacy theme-id migration described above.
+- Windows 10 1809+ or Windows 11, x64.
+
+### Install
+
+- Release-candidate installer: **25.1 MB**.
+- SHA-256:
+  `3821d3bd7c001af6514a8197c0045fe142d179f84fbbad13475ee41d6bbccb78`
+- Previous release: [v1.5.3](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.3).
+
 ## v1.5.3 — 62-language interface
 
 This release expands the Windows desktop interface from English/Persian to

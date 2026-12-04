@@ -38,9 +38,10 @@
 .btn-ghost:hover:not(:disabled) { background: var(--bg-active); border-color: var(--border-strong); }
 
 .btn-danger {
-  background: linear-gradient(180deg, #F26B60, var(--danger));
-  color: #fff;
-  box-shadow: 0 4px 18px rgba(239, 68, 68, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: var(--danger);
+  color: var(--on-danger);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--danger) 30%, transparent),
+              inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 .btn-danger:hover:not(:disabled) { filter: brightness(1.07); }
 
@@ -54,8 +55,8 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
+  border: 2px solid color-mix(in srgb, var(--on-accent) 35%, transparent);
+  border-top-color: var(--on-accent);
   animation: spin 0.7s linear infinite;
 }
 
@@ -75,14 +76,14 @@
 .icon-btn .ico { width: 17px; height: 17px; }
 .icon-btn:hover { background: var(--bg-hover); color: var(--text-1); }
 .icon-btn:active { transform: scale(0.92); }
-.icon-btn.accent { color: var(--accent); }
+.icon-btn.accent { color: var(--accent-text); }
 .icon-btn.accent:hover { background: var(--accent-soft); }
 .icon-btn.btn-xs { width: 24px; height: 24px; border-radius: 7px; }
 .icon-btn.btn-xs .ico { width: 13px; height: 13px; }
 
 .theme-btn .ico-moon { display: none; }
-[data-theme="light"] .theme-btn .ico-sun { display: none; }
-[data-theme="light"] .theme-btn .ico-moon { display: block; }
+[data-theme-mode="light"] .theme-btn .ico-sun { display: none; }
+[data-theme-mode="light"] .theme-btn .ico-moon { display: block; }
 
 /* ── 14. Badges ────────────────────────────────────────────────────────── */
 
@@ -98,9 +99,9 @@
   white-space: nowrap;
 }
 .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
-.badge-downloading { color: var(--accent); background: var(--accent-soft); }
+.badge-downloading { color: var(--accent-text); background: var(--accent-soft); }
 .badge-downloading .badge-dot { animation: blink 1.2s ease-in-out infinite; }
-.badge-stopping { color: var(--accent); background: var(--accent-soft); }
+.badge-stopping { color: var(--accent-text); background: var(--accent-soft); }
 .badge-queued { color: var(--text-2); background: var(--bg-active); }
 .badge-paused { color: var(--warning); background: var(--warning-soft); }
 .badge-complete { color: var(--success); background: var(--success-soft); }
@@ -126,7 +127,7 @@
   justify-content: center;
   border-radius: 22px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   margin-bottom: 10px;
 }
 .empty-title { font-size: 16px; font-weight: 620; }
@@ -248,7 +249,7 @@ body.sidebar-collapsed .side-speed[data-tip]:hover::after { transform: translate
   border-radius: 26px;
   border: 2px dashed var(--accent-ring);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .drop-box h2 { font-size: 19px; font-weight: 660; color: var(--text-1); }
 .drop-box p { font-size: 13px; color: var(--text-2); }

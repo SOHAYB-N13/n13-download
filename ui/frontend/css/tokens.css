@@ -1,58 +1,18 @@
-/* ── 1. Tokens ─────────────────────────────────────────────────────────── */
+/* ═══════════════════════════════════════════════════════════════════════════
+   1. Non-theme tokens
+   ═══════════════════════════════════════════════════════════════════════════
+
+   Geometry, typography, motion and layout are theme-independent.  Every
+   colour, shadow and overlay token lives in themes.css; keeping the two apart
+   means a theme change can never accidentally alter spacing or type.  ═══ */
 
 :root {
-  /* Surfaces */
-  --bg-app: #0B0F14;
-  --bg-secondary: #121821;
-  --bg-card: #171F2B;
-  --bg-elevated: #1C2634;
-  --bg-input: rgba(255, 255, 255, 0.035);
-  --bg-hover: rgba(255, 255, 255, 0.045);
-  --bg-active: rgba(255, 255, 255, 0.08);
-  --glass: rgba(23, 31, 43, 0.78);
-  --glass-strong: rgba(28, 38, 52, 0.88);
-
-  /* Lines */
-  --border: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.12);
-
-  /* Brand & state */
-  --accent: #EF4444;
-  --accent-hi: #F37878;
-  --accent-soft: rgba(239, 68, 68, 0.14);
-  --accent-ring: rgba(239, 68, 68, 0.35);
-  --on-accent: #FFFFFF;
-
-  --success: #22C55E;
-  --success-soft: rgba(34, 197, 94, 0.13);
-  --warning: #F59E0B;
-  --warning-soft: rgba(245, 158, 11, 0.13);
-  --danger: #EF4444;
-  --danger-soft: rgba(239, 68, 68, 0.13);
-  --info: #38BDF8;
-  --info-soft: rgba(56, 189, 248, 0.13);
-  --violet: #8B5CF6;
-  --violet-soft: rgba(139, 92, 246, 0.13);
-
-  /* Text.  --text-3 is used for real content (history durations and speeds,
-     hints, timestamps), not decoration, so it has to clear 4.5:1 against the
-     surfaces it sits on.  At #6B7686 it measured 3.8:1 on --bg-card. */
-  --text-1: #FFFFFF;
-  --text-2: #AAB2C0;
-  --text-3: #828D9E;
-
   /* Geometry */
   --r-xs: 8px;
   --r-sm: 10px;
   --r-md: 14px;
   --r-lg: 18px;
   --r-pill: 999px;
-
-  /* Elevation */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.34);
-  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.46);
-  --shadow-accent: 0 4px 18px var(--accent-ring);
 
   /* Type */
   --font: "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Noto Naskh Arabic",
@@ -73,49 +33,7 @@
   --sidebar-w-min: 78px;
   --titlebar-h: 58px;
   --dl-cols: 44px minmax(200px, 1.55fr) minmax(150px, 0.95fr) 128px 96px 78px 130px 106px;
-}
 
-[data-theme="light"] {
-  --bg-app: #EDF0F6;
-  --bg-secondary: #F8FAFD;
-  --bg-card: #FFFFFF;
-  --bg-elevated: #FFFFFF;
-  --bg-input: rgba(15, 23, 42, 0.04);
-  --bg-hover: rgba(15, 23, 42, 0.05);
-  --bg-active: rgba(15, 23, 42, 0.09);
-  --glass: rgba(255, 255, 255, 0.82);
-  --glass-strong: rgba(255, 255, 255, 0.92);
-
-  --border: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.16);
-
-  /* The base palette is tuned for dark surfaces. On white cards the same
-     greens/ambers/red fall below 4.5:1 as text, so darken them here. They
-     remain the same hues — only the lightness changes. */
-  --accent: #B91C1C;
-  /* Pre-boot fallback only — `Prefs.apply()` computes the real highlight
-     (darker in light, lighter in dark) from whatever accent the user picked.
-     It has to point the same way, or the first paint shows a gradient that
-     flips once the script runs. */
-  --accent-hi: #991B1B;
-  --success: #15803D;
-  --warning: #B45309;
-  --danger: #B91C1C;
-
-  --accent-soft: rgba(239, 68, 68, 0.12);
-  --success-soft: rgba(34, 197, 94, 0.12);
-  --warning-soft: rgba(245, 158, 11, 0.13);
-  --danger-soft: rgba(239, 68, 68, 0.11);
-  --info-soft: rgba(56, 189, 248, 0.13);
-  --violet-soft: rgba(139, 92, 246, 0.11);
-
-  --text-1: #0E1522;
-  --text-2: #54606F;
-  /* Was #8A94A2 — 3.1:1 on white, which made the History row's duration and
-     speed line effectively unreadable. Now 4.9:1. */
-  --text-3: #616B7D;
-
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.07);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
-  --shadow-lg: 0 20px 52px rgba(15, 23, 42, 0.16);
+  /* Theme-derived elevation shorthand; --accent-ring comes from themes.css. */
+  --shadow-accent: 0 4px 18px var(--accent-ring);
 }

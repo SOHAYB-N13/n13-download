@@ -2,7 +2,7 @@
 
 /* New lifecycle statuses reuse the active/paused look. */
 .badge-analyzing, .badge-starting, .badge-merging, .badge-verifying {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-soft);
 }
 .badge-analyzing .badge-dot, .badge-starting .badge-dot,
@@ -38,11 +38,11 @@
 
 /* Modal: clipboard link prompt subtext */
 .confirm-sub { margin-top: 6px; font-size: 12px; color: var(--text-2); max-height: 90px; overflow: auto; }
-.confirm-ico.accent { color: var(--accent); background: var(--accent-soft); }
+.confirm-ico.accent { color: var(--accent-text); background: var(--accent-soft); }
 
 
 /* Smart Download connection indicator */
-.dl-smart { color: var(--accent); font-size: 11px; margin-left: 8px; font-variant-numeric: tabular-nums; }
+.dl-smart { color: var(--accent-text); font-size: 11px; margin-left: 8px; font-variant-numeric: tabular-nums; }
 
 /* ── Update panel ──────────────────────────────────────────────────────── */
 .update-panel { display: flex; flex-direction: column; gap: 12px; }

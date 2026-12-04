@@ -251,7 +251,7 @@
   cursor: pointer;
 }
 .qk-seg:hover { color: var(--text-1); }
-.qk-seg.on { background: var(--accent-soft); color: var(--accent); }
+.qk-seg.on { background: var(--accent-soft); color: var(--accent-text); }
 
 /* ── Details panel ──────────────────────────────────────────────────────── */
 
@@ -292,7 +292,7 @@
   cursor: pointer;
 }
 .qk-tab:hover { color: var(--text-1); background: var(--bg-hover); }
-.qk-tab.on { color: var(--accent); box-shadow: inset 0 -2px 0 0 var(--accent); }
+.qk-tab.on { color: var(--accent-text); box-shadow: inset 0 -2px 0 0 var(--accent); }
 .qk-details-body { padding: 12px; }
 
 .qk-kvs { display: flex; flex-direction: column; gap: 7px; margin: 0; }

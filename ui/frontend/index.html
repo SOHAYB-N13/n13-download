@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="crimson" data-theme-mode="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,7 +11,13 @@
 /* Apply saved theme and text direction before first paint to avoid a flash. */
 try {
   var p = JSON.parse(localStorage.getItem("n13-prefs") || "{}");
-  document.documentElement.dataset.theme = p.theme || "dark";
+  // Legacy ids: "dark" was the red-accent palette, "light" the blue one.
+  var theme = p.theme || "crimson";
+  if (theme === "dark") theme = "crimson";
+  else if (theme === "light") theme = "arctic";
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.themeMode =
+    theme === "arctic" || theme === "ivory" ? "light" : "dark";
   // Normalise legacy "en"/"fa" codes and set direction before first paint.
   var lang = p.lang || "en-US";
   if (lang === "en") lang = "en-US";
@@ -895,6 +901,7 @@ try {
 <script src="js/components/rule-editor.js"></script>
 <script src="js/components/empty-state.js"></script>
 <script src="js/components.js"></script>
+<script src="js/core/themes.js"></script>
 <script src="js/core/prefs.js"></script>
 <script src="js/core/navigation.js"></script>
 <script src="js/core/events.js"></script>

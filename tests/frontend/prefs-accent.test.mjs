@@ -1,15 +1,14 @@
-// Focused tests for accent handling in prefs.js (theme application).
+// Focused tests for the theme preference layer (themes.js + prefs.js).
 //
-// A stored accent that is not a hex colour used to be written straight into
-// `--accent`.  Every `linear-gradient(135deg, var(--accent), ...)` then became
-// invalid at computed-value time and fell back to `none`, so `.cmd-primary`
-// rendered as white text on a transparent background — the primary "New
-// download" button was invisible, in both themes, with no error anywhere.
-//
-// These tests pin the guard: only a usable colour is applied, anything else
-// leaves the stylesheet defaults in place, and the light theme darkens the
-// gradient highlight instead of lightening it (white text on a light tint is
-// ~2.6:1).
+// The old accent picker wrote colour variables inline, so a bad stored value
+// could blank the primary button.  Themes now own every colour token in CSS;
+// this file pins the contract:
+//   - stored ids are normalised, and legacy "dark"/"light" map to the same
+//     look the user already had;
+//   - applying a theme writes only data-theme/data-theme-mode, never inline
+//     colour variables;
+//   - the header toggle remembers the last dark and light choice;
+//   - the selected theme is persisted and restored.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -18,22 +17,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const THEMES_JS = path.resolve(__dirname, "../../ui/frontend/js/core/themes.js");
 const PREFS_JS = path.resolve(__dirname, "../../ui/frontend/js/core/prefs.js");
 
-// Minimal document stub: apply() writes CSS custom properties onto the root
-// element's inline style, so the test can read back exactly what was set.
-function makeRoot() {
-  const props = new Map();
-  return {
-    props,
-    style: {
-      setProperty(name, value) {
-        props.set(name, value);
-      },
-    },
-  };
-}
-
+const saveCalls = [];
 globalThis.window = globalThis;
 globalThis.localStorage = {
   _data: new Map(),
@@ -43,77 +30,151 @@ globalThis.localStorage = {
   setItem(k, v) {
     this._data.set(k, String(v));
   },
+  removeItem(k) {
+    this._data.delete(k);
+  },
 };
-globalThis.API = { saveThemeConfig() {} };
-globalThis.Utils = {};
+globalThis.API = {
+  saveThemeConfig(prefs) {
+    saveCalls.push(prefs);
+    return Promise.resolve();
+  },
+};
 
-const root = makeRoot();
-globalThis.document = { documentElement: { dataset: {}, style: root.style } };
+const inlineProps = [];
+const dataset = {};
+globalThis.document = {
+  documentElement: {
+    dataset,
+    style: {
+      setProperty(name, value) {
+        inlineProps.push([name, value]);
+      },
+    },
+  },
+};
 
-const code = fs.readFileSync(PREFS_JS, "utf8");
-const Prefs = (0, eval)(code + "\n;Prefs");
+const source = fs.readFileSync(THEMES_JS, "utf8") + "\n" + fs.readFileSync(PREFS_JS, "utf8");
+const { AppThemes, Prefs } = (0, eval)(source + "\n;({ AppThemes, Prefs })");
 
-function applyWith(theme, accent) {
-  root.props.clear();
-  const app = { state: { theme, accent, sidebarCollapsed: false } };
-  Prefs.apply(app);
-  return root.props;
+function reset() {
+  localStorage._data.clear();
+  saveCalls.length = 0;
+  inlineProps.length = 0;
+  for (const key of Object.keys(dataset)) delete dataset[key];
+  AppThemes._last = Object.create(null);
 }
 
-test("normalizeAccent accepts 6- and 3-digit hex and normalises case-insensitively", () => {
-  assert.equal(Prefs.normalizeAccent("#EF4444"), "#EF4444");
-  assert.equal(Prefs.normalizeAccent("#ef4444"), "#ef4444");
-  assert.equal(Prefs.normalizeAccent("#f00"), "#ff0000");
-  assert.equal(Prefs.normalizeAccent("  #B91C1C  "), "#B91C1C");
-});
-
-test("normalizeAccent rejects anything that is not a hex colour", () => {
-  for (const bad of ["", null, undefined, "indigo", "red", "#12", "#12345", "rgb(1,2,3)", "#GGGGGG"]) {
-    assert.equal(Prefs.normalizeAccent(bad), "", `should reject ${JSON.stringify(bad)}`);
-  }
-});
-
-test("an unusable accent leaves the stylesheet defaults in place", () => {
-  // The regression: these used to be written through, producing an invalid
-  // --accent and therefore a transparent primary button.
-  for (const bad of ["indigo", "", null, "#12345"]) {
-    const props = applyWith("dark", bad);
-    assert.equal(props.has("--accent"), false, `wrote --accent for ${JSON.stringify(bad)}`);
-    assert.equal(props.has("--accent-hi"), false);
-  }
-});
-
-test("a valid accent is applied as a resolvable colour", () => {
-  const props = applyWith("dark", "#EF4444");
-  assert.equal(props.get("--accent"), "#EF4444");
-  for (const key of ["--accent-hi", "--accent-soft", "--accent-ring"]) {
-    assert.match(props.get(key), /^#[0-9a-f]{6}$|^rgba\(/, key);
-  }
-});
-
-test("light theme darkens the gradient highlight instead of lightening it", () => {
-  // `--accent-hi` is the light end of the primary-button gradient.  White text
-  // on a lightened tint is ~2.6:1, so in light theme it must be darker than
-  // --accent, not lighter.
-  const props = applyWith("light", "#EF4444");
-  const accent = props.get("--accent");
-  const hi = props.get("--accent-hi");
-  assert.match(hi, /^#[0-9a-f]{6}$/);
-  assert.notEqual(hi, accent);
-  const lum = (hex) => {
-    const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-      .map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
-    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+function makeApp(theme = "crimson") {
+  return {
+    state: {
+      theme,
+      accent: "#C42B3F",
+      sidebarCollapsed: false,
+      settings: { language: "en-US" },
+    },
   };
-  assert.ok(lum(hi) < lum(accent), `${hi} should be darker than ${accent}`);
-  // White text must stay readable on both ends of the gradient.
-  for (const hex of [accent, hi]) {
-    const contrast = 1.05 / (lum(hex) + 0.05);
-    assert.ok(contrast >= 4.5, `${hex} gives only ${contrast.toFixed(2)}:1 with white`);
+}
+
+test("normalize accepts all eight theme ids", () => {
+  const ids = [
+    "obsidian", "crimson", "midnight", "evergreen",
+    "noir", "titanium", "arctic", "ivory",
+  ];
+  assert.deepEqual(AppThemes.ids(), ids);
+  for (const id of ids) assert.equal(AppThemes.normalize(id), id);
+});
+
+test("legacy dark/light map to the current default palettes", () => {
+  assert.equal(AppThemes.normalize("dark"), "crimson");
+  assert.equal(AppThemes.normalize("light"), "arctic");
+  assert.equal(AppThemes.normalize("DARK"), "crimson");
+});
+
+test("unknown or empty values fall back to the default dark theme", () => {
+  for (const bad of ["", null, undefined, "indigo", "crimson ", 42]) {
+    assert.equal(AppThemes.normalize(bad), "crimson", String(bad));
   }
 });
 
-test("dark theme keeps the user's exact accent", () => {
-  const props = applyWith("dark", "#EF4444");
-  assert.equal(props.get("--accent"), "#EF4444");
+test("apply selects the palette through data attributes only", () => {
+  reset();
+  const app = makeApp("midnight");
+  Prefs.apply(app);
+
+  assert.equal(dataset.theme, "midnight");
+  assert.equal(dataset.themeMode, "dark");
+  assert.equal(app.state.theme, "midnight");
+  assert.deepEqual(inlineProps, [], "the theme must not write inline colour variables");
+});
+
+test("light themes set the light mode marker", () => {
+  reset();
+  const app = makeApp("ivory");
+  Prefs.apply(app);
+  assert.equal(dataset.theme, "ivory");
+  assert.equal(dataset.themeMode, "light");
+});
+
+test("applying an unknown stored theme repairs it to the default", () => {
+  reset();
+  const app = makeApp("legacy-blue");
+  Prefs.apply(app);
+  assert.equal(app.state.theme, "crimson");
+  assert.equal(dataset.theme, "crimson");
+});
+
+test("loadLocal restores the saved theme and migrates legacy ids", () => {
+  reset();
+  localStorage.setItem("n13-prefs", JSON.stringify({ theme: "light" }));
+  const app = makeApp("crimson");
+  Prefs.loadLocal(app);
+  assert.equal(app.state.theme, "arctic");
+
+  localStorage.setItem("n13-prefs", JSON.stringify({ theme: "evergreen" }));
+  const restored = makeApp();
+  Prefs.loadLocal(restored);
+  assert.equal(restored.state.theme, "evergreen");
+});
+
+test("save writes the normalised id to localStorage and the backend", () => {
+  reset();
+  const app = makeApp("dark");
+  Prefs.save(app);
+
+  assert.equal(app.state.theme, "crimson");
+  const local = JSON.parse(localStorage.getItem("n13-prefs"));
+  assert.equal(local.theme, "crimson");
+  assert.equal(saveCalls.length, 1);
+  assert.equal(saveCalls[0].theme, "crimson");
+});
+
+test("setTheme applies, persists and can be restored on a new launch", () => {
+  reset();
+  const app = makeApp();
+  Prefs.setTheme(app, "titanium");
+
+  assert.equal(app.state.theme, "titanium");
+  assert.equal(dataset.theme, "titanium");
+
+  const nextLaunch = makeApp("crimson");
+  Prefs.loadLocal(nextLaunch);
+  assert.equal(nextLaunch.state.theme, "titanium");
+});
+
+test("the header toggle alternates modes and remembers the last choice", () => {
+  reset();
+  const app = makeApp("crimson");
+
+  Prefs.toggleTheme(app);
+  assert.equal(app.state.theme, "arctic");
+
+  Prefs.setTheme(app, "noir");
+  Prefs.setTheme(app, "ivory");
+
+  Prefs.toggleTheme(app);
+  assert.equal(app.state.theme, "noir", "returning to dark should use the last dark theme");
+
+  Prefs.toggleTheme(app);
+  assert.equal(app.state.theme, "ivory", "returning to light should use the last light theme");
 });

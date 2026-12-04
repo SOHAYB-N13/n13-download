@@ -1,13 +1,12 @@
-// Contrast guard for the two palettes.
+// Contrast guard for all eight application themes.
 //
-// The 2026-11-19 audit found the light theme's tertiary text at 3.1:1 on
-// white — the History table prints a row's duration and average speed in
-// that colour, so real information was effectively unreadable.  Eyeballing a
-// screenshot does not catch a 3.1:1 value; this test does.
+// Every text token is checked against every surface it can land on, and the
+// on-colour of filled buttons is checked against both ends of its gradient.
+// 4.5:1 is the WCAG AA threshold for normal text, which is what all of these
+// are (they are 11-13px).
 //
-// Every text token is checked against every surface it can land on, in both
-// themes.  4.5:1 is the WCAG AA threshold for normal text, which is what all
-// of these are (they are 11-13px).
+// The registry and the stylesheet must agree: a card that selects a theme with
+// no palette would leave the previous colours in place.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -16,8 +15,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CSS = path.resolve(__dirname, "../../ui/frontend/css/tokens.css");
+const CSS = path.resolve(__dirname, "../../ui/frontend/css/themes.css");
+const REGISTRY = path.resolve(__dirname, "../../ui/frontend/js/core/themes.js");
 const src = fs.readFileSync(CSS, "utf8");
+const registry = fs.readFileSync(REGISTRY, "utf8");
 
 /** Pull `--name: #hex` declarations out of one rule block. */
 function block(selector) {
@@ -46,17 +47,25 @@ function ratio(fg, bg) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// `:root` holds the dark palette; the light block only overrides some tokens,
-// so it is layered on top rather than used alone.
-const DARK = block(":root");
-const LIGHT = { ...DARK, ...block('[data-theme="light"]') };
-const THEMES = { dark: DARK, light: LIGHT };
+const IDS = ["obsidian", "crimson", "midnight", "evergreen", "noir", "titanium", "arctic", "ivory"];
+const registryIds = [...registry.matchAll(/\bid:\s*"([a-z]+)"/g)].map((m) => m[1]);
+const THEMES = Object.fromEntries(IDS.map((id) => [id, block(`[data-theme="${id}"]`)]));
 
-const FOREGROUNDS = ["--text-1", "--text-2", "--text-3"];
+const FOREGROUNDS = [
+  "--text-1", "--text-2", "--text-3", "--accent-text",
+  "--success", "--warning", "--danger", "--info", "--violet",
+];
 const SURFACES = ["--bg-app", "--bg-secondary", "--bg-card", "--bg-elevated"];
 
+test("the registry and the stylesheet define the same eight themes", () => {
+  assert.deepEqual(registryIds, IDS);
+});
+
 for (const [name, tokens] of Object.entries(THEMES)) {
-  test(`${name} theme: every text token clears 4.5:1 on every surface`, () => {
+  test(`${name}: every text token clears 4.5:1 on every surface`, () => {
+    for (const token of [...FOREGROUNDS, ...SURFACES, "--accent", "--accent-hi", "--on-accent", "--on-danger"]) {
+      assert.match(tokens[token] || "", /^#[0-9A-Fa-f]{6}$/, `${name} is missing ${token}`);
+    }
     const failures = [];
     for (const fg of FOREGROUNDS) {
       for (const bg of SURFACES) {
@@ -66,16 +75,24 @@ for (const [name, tokens] of Object.entries(THEMES)) {
         }
       }
     }
-    assert.deepEqual(failures, [], `contrast below AA:\n  ${failures.join("\n  ")}`);
+    assert.deepEqual(failures, [], `${name} contrast below AA:\n  ${failures.join("\n  ")}`);
   });
-}
 
-test("the tertiary token stays visually distinct from the secondary one", () => {
-  // The fix must not flatten the hierarchy into one grey.
-  for (const [name, tokens] of Object.entries(THEMES)) {
+  test(`${name}: button labels stay readable on both gradient ends`, () => {
+    for (const [fg, bg] of [
+      ["--on-accent", "--accent"],
+      ["--on-accent", "--accent-hi"],
+      ["--on-danger", "--danger"],
+    ]) {
+      const r = ratio(tokens[fg], tokens[bg]);
+      assert.ok(r >= 4.5, `${name} ${fg} on ${bg} = ${r.toFixed(2)}:1`);
+    }
+  });
+
+  test(`${name}: the tertiary token stays visually distinct from the secondary one`, () => {
     const d2 = luminance(tokens["--text-2"]);
     const d3 = luminance(tokens["--text-3"]);
     assert.ok(Math.abs(d2 - d3) > 0.02,
       `${name}: --text-2 and --text-3 are too close (${d2.toFixed(3)} vs ${d3.toFixed(3)})`);
-  }
-});
+  });
+}
