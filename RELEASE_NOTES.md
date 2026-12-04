@@ -1,5 +1,63 @@
 # N13 Download Manager — Release notes
 
+## v1.5.5 — faster Chrome extension installation
+
+This release focuses on the automatic Google Chrome extension installation
+workflow. The installation sequence and fallbacks are unchanged; the work
+removes expensive Windows UI Automation scans and redundant waiting.
+
+### Installer performance
+
+- Replaced the full-desktop UI Automation folder-picker search with a fast
+  Win32 top-level window scan using the dialog class and title. UI Automation
+  is now used only on the matched dialog or as a compatibility fallback.
+- Added deadline-aware UI Automation traversal, so a large accessibility tree
+  cannot silently overrun the requested timeout by several seconds.
+- Implemented the existing depth limit and replaced list-based breadth-first
+  traversal with `collections.deque`.
+- Reused the Chrome window, Extensions page root, Load unpacked control and
+  detected folder-picker reference between stages.
+- Added a read-only Developer mode preference fast path while still verifying
+  that Chrome exposes “Load unpacked”.
+- Removed redundant page-readiness scans and fixed delays around navigation
+  and picker closure.
+- Reduced folder navigation confirmation from 15 seconds to 3 seconds; the
+  existing manifest check remains the fallback when navigation cannot be
+  observed.
+- When Chrome is not running, it is launched directly on
+  `chrome://extensions/`; the existing keyboard-navigation path remains the
+  fallback when Chrome is already running or ignores the URL.
+- All existing UI Automation, pywinauto, focused-window and manifest fallbacks
+  remain in place.
+
+### Developer-tested results
+
+Four real installation runs on the developer's test machine completed in:
+
+- **5.32 s**
+- **4.01 s**
+- **4.55 s**
+- **4.47 s**
+
+Average: approximately **4.59 s**. These are developer-tested results, not a
+universal performance guarantee; actual time depends on Chrome, Windows,
+accessibility-tree state and the machine.
+
+### Compatibility
+
+- No changes to the extension files, token authentication, CORS, live server,
+  download engine, scheduler, database, user data or Android.
+- The installer workflow, user-facing stages and success/failure semantics are
+  preserved.
+- Windows 10 1809+ or Windows 11, x64.
+
+### Install
+
+- Release-candidate installer: **25.1 MB**.
+- SHA-256:
+  `5519fb94fdd509f15478f397c6f12495a2a0ad593978dd7aafce38ad58b1b38f`
+- Previous release: [v1.5.4](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.4).
+
 ## v1.5.4 — eight application themes
 
 This release replaces the fixed dark/light appearance and accent picker with a

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import deque
 from typing import Callable, Optional
 
 log = logging.getLogger("n13")
@@ -260,20 +261,33 @@ def _search(root: ControlRef, name: Optional[str] = None,
             type_names: Optional[tuple[str, ...]] = None,
             automation_id: Optional[str] = None,
             class_name: Optional[str] = None,
-            depth: int = 0xFFFFFFFF) -> Optional[ControlRef]:
-    """Single best-match search below *root* (case-insensitive substring).
+            depth: int = 0xFFFFFFFF,
+            deadline: Optional[float] = None) -> Optional[ControlRef]:
+    """Single best-match breadth-first search below *root*.
+
+    ``depth`` is the maximum number of descendant levels to inspect: 1 checks
+    direct children only, 0 checks nothing, and the default is unlimited.
+    ``deadline`` is an absolute ``time.time()`` value; the walk stops as soon
+    as it is reached, rather than after the whole subtree has been visited.
 
     Never raises: UIA COM errors (e.g. element destroyed mid-walk) yield None.
     """
+    if depth <= 0:
+        return None
     try:
         controls = root._c.GetChildren()
     except Exception:
         return None
-    stack = list(controls)
+    stack = deque((node, 1) for node in controls)
     seen = 0
-    while stack and seen < 5000:
+    while stack:
+        # The UIA property calls happen in another process; checking every
+        # sixteen nodes keeps the deadline meaningful without adding a clock
+        # call to every single element.
+        if deadline is not None and (seen & 15) == 0 and time.time() >= deadline:
+            return None
+        node, level = stack.popleft()
         seen += 1
-        node = stack.pop(0)
         try:
             ref = ControlRef(node)
         except Exception:
@@ -292,10 +306,13 @@ def _search(root: ControlRef, name: Optional[str] = None,
                     return ref
             else:
                 return ref
-            children = node.GetChildren()
+            if seen >= 5000:
+                return None
+            if level < depth:
+                children = node.GetChildren()
+                stack.extend((child, level + 1) for child in children)
         except Exception:
-            children = []
-        stack.extend(children)
+            continue
     return None
 
 
@@ -308,16 +325,22 @@ def search_control(root: Optional[ControlRef] = None,
     """Poll *root*'s subtree until a matching control appears.
 
     Returns the first match or None.  Used for every stage transition — the
-    automation continues the instant the expected element appears.
+    automation continues the instant the expected element appears.  The
+    deadline is handed to :func:`_search`, so one unusually large subtree walk
+    cannot silently exceed the caller's timeout by several seconds.
     """
     root = root or desktop()
     deadline = time.time() + timeout
     while time.time() < deadline:
         found = _search(root, name=name, type_names=type_names,
-                        automation_id=automation_id, class_name=class_name)
+                        automation_id=automation_id, class_name=class_name,
+                        deadline=deadline)
         if found is not None:
             return found
-        time.sleep(POLL_INTERVAL)
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            break
+        time.sleep(min(POLL_INTERVAL, remaining))
     return None
 
 

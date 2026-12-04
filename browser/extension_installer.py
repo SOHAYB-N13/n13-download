@@ -26,6 +26,7 @@ from typing import Callable, Optional
 
 from browser.chrome_automation import (
     ChromeAutomationError,
+    chrome_window_ref,
     click_load_unpacked,
     click_select_folder,
     detect_folder_picker,
@@ -70,13 +71,17 @@ def install_extension(emit: Optional[Callable[[str], None]] = None,
         open_extensions_page(hwnd, emit)
 
         stage("Checking Developer Mode...")
-        ensure_developer_mode(hwnd, emit)
+        load_button = ensure_developer_mode(hwnd, emit)
+        # Retain the Extensions render root now that Developer mode proves the
+        # page is loaded; Stages 5 and 9 reuse it instead of searching every
+        # open tab's accessibility tree.
+        page_root = chrome_window_ref(hwnd)
 
         stage("Clicking Load unpacked...")
-        click_load_unpacked(hwnd, emit)
+        dialog = click_load_unpacked(hwnd, emit, button=load_button, root=page_root)
 
         stage("Waiting for folder picker...")
-        dialog = detect_folder_picker(emit)
+        dialog = detect_folder_picker(emit, existing=dialog)
 
         stage("Selecting extension directory...")
         enter_extension_path(dialog, ext_dir, emit)
@@ -85,7 +90,7 @@ def install_extension(emit: Optional[Callable[[str], None]] = None,
         click_select_folder(dialog, emit)
 
         stage("Verifying installation...")
-        result = verify_extension_installed(hwnd, ext_dir, EXTENSION_DISPLAY_NAME, emit)
+        result = verify_extension_installed(hwnd, ext_dir, EXTENSION_DISPLAY_NAME, emit, root=page_root)
 
         return {
             "ok": True,
