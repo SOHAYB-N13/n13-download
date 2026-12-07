@@ -6,33 +6,46 @@
 
 **Downloads, under control.**
 
-A multi-threaded download manager for **Windows and Android** with a real queue,
+A multi-threaded download manager for **Windows and Android** with a persistent queue,
 resume, schedules, batch downloads, checksum verification and browser integration.
 
 [![Windows 1.5.5](https://img.shields.io/badge/Windows-1.5.5-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.5)
 [![Android 1.2.0](https://img.shields.io/badge/Android-1.2.0-16a34a?style=flat-square&logo=android&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0)
-[![Windows 10 1809+](https://img.shields.io/badge/Windows-10%201809%2B%20%7C%2011-0078D6?style=flat-square&logo=windows&logoColor=white)](#system-requirements)
-[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](#system-requirements)
 [![MIT License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
 
 </div>
 
-## See it in action
+## Screenshots
 
-| Windows desktop | Android v1.2.0 |
+| Windows desktop | Android |
 | --- | --- |
-| <img src="assets/screenshots/downloads-dark.png" alt="Windows desktop Downloads workspace with summary cards, filters and live download rows" width="100%"> | <img src="assets/screenshots/android/downloads-crimson.jpg" alt="Android Download Manager Downloads screen in the Crimson theme" width="100%"> |
+| <img src="assets/screenshots/downloads-dark.png" alt="Windows Downloads workspace with summary cards, filters and live download rows" width="600"><br><sub><b>Downloads</b> - Windows</sub> | <img src="assets/screenshots/android/downloads-english.jpg" alt="Android Downloads screen in English with the Crimson theme" width="240"><br><sub><b>Downloads</b> - Android, Crimson theme</sub> |
+| <img src="assets/screenshots/batch-dark.png" alt="Windows Batch screen with URL list and pattern scan tabs" width="600"><br><sub><b>Batch</b> - Windows</sub> | <img src="assets/screenshots/android/batch-english.jpg" alt="Android Batch screen in English with URL list and pattern tabs" width="240"><br><sub><b>Batch</b> - Android</sub> |
+| <img src="assets/screenshots/history-dark.png" alt="Windows History screen with completed and failed downloads" width="600"><br><sub><b>History</b> - Windows</sub> | <img src="assets/screenshots/android/history-english.jpg" alt="Android History screen in English" width="240"><br><sub><b>History</b> - Android</sub> |
 
-<p align="center"><sub><b>Windows</b>: summary cards, filters and live transfers. <b>Android</b>: the same queue model in a touch-first Compose interface. Android screenshots were captured from the signed v1.2.0 build on a Redmi 8 running Android 10.</sub></p>
+Android screenshots are real captures from the signed v1.2.0 build on a Redmi 8 running
+Android 10. They were cropped only to remove the system status and navigation bars.
+
+<details>
+<summary><b>More Windows views</b></summary>
+
+| Dashboard | Downloads - light |
+| --- | --- |
+| <img src="assets/screenshots/dashboard-dark.png" alt="Windows Dashboard with download, speed, network and storage summaries" width="420"> | <img src="assets/screenshots/downloads-light.png" alt="Windows Downloads workspace in the light theme" width="420"> |
+
+</details>
 
 ## Download
 
 | Platform | Latest release | File | Requirements |
 | --- | --- | --- | --- |
 | **Windows** | [v1.5.5](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.5) | [**N13-Download-Manager-Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe) - 25.1 MB | Windows 10 1809+ or Windows 11, x64 |
-| **Android** | [v1.2.0](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0) | [**N13-Download-Manager-Android-v1.2.0-release.apk**](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk) - 3.6 MB | Android 8.0 (API 26) or newer |
+| **Android** | [v1.2.0](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0) (versionCode 9) | [**N13-Download-Manager-Android-v1.2.0-release.apk**](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk) - 3.6 MB | Android 8.0 (API 26) or newer |
 
-**Windows installer SHA-256**
+<details>
+<summary><b>SHA-256 checksums</b></summary>
+
+**Windows installer**
 
 ```text
 5519fb94fdd509f15478f397c6f12495a2a0ad593978dd7aafce38ad58b1b38f
@@ -41,51 +54,49 @@ resume, schedules, batch downloads, checksum verification and browser integratio
 The checksum is also published as
 [`N13-Download-Manager-Setup.exe.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe.sha256.txt).
 
-**Android APK SHA-256**
+**Android APK**
 
 ```text
 1dd2c82a1fc0c1c01a5bb9b025dc6b652b8251a0129bdb4b9506df41cda617d8
 ```
 
-The Android APK is signed with the project's permanent release key and upgrades in place.
-See [Android release notes](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0)
+The APK is signed with the project's permanent release key and upgrades in place.
+See the [Android release notes](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0)
 and [Android signing](android/SIGNING.md).
 
-## What it is
+</details>
 
-N13 takes a link - pasted, sent from a browser, shared from Android, or read from a URL list -
-and runs it through a persistent queue with priorities, retries, bandwidth limits, categories
-and recoverable transfers. Files are split into ranged parts when the server supports them,
-written to resumable part files, merged when complete, and verified by size and an optional
-MD5 or SHA-256 checksum.
+## Features
 
-The Windows application is Python with a WebView GUI, a terminal interface, a tray icon and a
-Chrome extension. The Android application is Kotlin and Jetpack Compose with a foreground
-download service. Both share the same product model: one queue, honest states, and downloads
-that can be paused, resumed and recovered.
+N13 turns a link into a managed download. Paste it, share it from Android, send it from the
+browser extension, or import a URL list. N13 probes the file, splits it into ranged parts when
+the server supports it, writes resumable part files, merges them on completion, and verifies
+the result by size and an optional MD5 or SHA-256 checksum.
 
-## Highlights
+The Windows app is Python with a WebView GUI, terminal interface and tray icon. The Android app
+is Kotlin and Jetpack Compose with a foreground download service. Both share the same queue
+model: priorities, retries, bandwidth limits and recoverable transfers.
 
-### Transfer engine
+**Transfers**
 
-- Multi-part, multi-connection downloads - up to **64 connections** per download in manual mode.
-- **Smart connection mode** adapts the connection count to the file and server, with a
-  configurable ceiling; manual mode uses fixed threads.
-- Resume interrupted transfers from part files when the server supports range requests.
-- Retries with exponential backoff, jitter and a delay cap.
-- Probe the URL for name, size, content type and range support before starting.
+- Multi-part, multi-connection downloads with up to **64 connections** per download in manual mode.
+- **Smart connection mode** adapts the connection count to the file and server; manual mode uses
+  fixed threads.
+- Resume from part files when the server supports range requests, with retries, exponential
+  backoff, jitter and a delay cap.
+- Probe a URL for name, size, content type and range support before starting.
 - Verify finished files by size and by **MD5** or **SHA-256**.
 - Pause or cancel during the final merge without publishing a partial file; parts remain for resume.
 
-### Queue and control
+**Queue and limits**
 
 - One persistent queue with priorities, ordering, retry and remove actions.
-- Separate **Pause everything**, **Pause queue** and per-download pause actions.
-- Queue position reports the order downloads will actually start in.
+- Separate **Pause everything**, **Pause queue** and per-download pause controls.
+- Queue positions reflect the order downloads will actually start in.
 - Paused downloads stay paused after a restart; interrupted downloads are recovered.
 - Global bandwidth cap and per-download speed limits.
 
-### Organization and automation
+**Organization and automation**
 
 - **Groups** with their own folder, concurrency limit, time window and completion action.
 - **Categories** that route files by extension or content type, with per-category folder overrides.
@@ -94,30 +105,29 @@ that can be paused, resumed and recovered.
 - **Scheduler** with start/stop times, selected weekdays and a night-time speed cap.
 - **Batch downloads** from pasted lists, CSV/JSON/TXT files, numbered patterns (`file*.zip`) or
   regex scans.
-- Opt-in clipboard monitoring, auto-shutdown when the queue finishes, and update checks against
+- Optional clipboard monitoring, auto-shutdown when the queue finishes, and update checks against
   GitHub Releases with SHA-256 verification.
 
-### Browser integration
+**Browser integration**
 
 - Chrome extension with **Download with N13**, **Download page** and **Download selected links**.
-- Per-user `dldm://` protocol handler and a token-protected loopback relay, so links reach the
+- A per-user `dldm://` protocol handler and a token-protected loopback relay, so links reach the
   running instance instead of starting a second copy.
 - Extension creation and repair from the application, plus an optional one-click installer.
 
-### Interface
+**Windows interface**
 
-- Frameless Windows GUI with Dashboard, Downloads, Queue, History, Batch, Browser, Logs and
-  Settings.
-- Eight Windows themes: **Obsidian, Crimson, Midnight, Evergreen, Noir, Titanium, Arctic and
-  Ivory**, with preview cards, instant switching and a saved selection.
-- Rich terminal interface, one-shot CLI downloads and a Windows system tray.
+- Frameless GUI with Dashboard, Downloads, Queue, History, Batch, Browser, Logs and Settings.
+- Eight themes: **Obsidian, Crimson, Midnight, Evergreen, Noir, Titanium, Arctic and Ivory**, with
+  preview cards, instant switching and a saved selection.
+- Rich terminal interface, one-shot CLI downloads and a system tray icon.
 - 62 selectable locales with native names and RTL layout support.
 - Keyboard navigation and screen-reader-aware list rows.
 
-### Android
+## Android
 
-- Share a link from any app, paste it into **Add Download**, or use batch import.
-- Foreground download service keeps the queue running when the UI is gone.
+- Share a link from any app, paste it into **Add Download**, or import a batch.
+- A foreground download service keeps the queue running when the UI is gone.
 - Fresh installs save to the public **Downloads** folder through MediaStore. Existing users keep
   their configured destination, including a sub-folder, a SAF document tree, or app storage.
 - Queue, history, task details, categories, priorities, per-task speed caps, duplicate policies,
@@ -125,52 +135,13 @@ that can be paused, resumed and recovered.
 - **Open Folder** uses document URIs, so it does not crash with `file://` URI exposure.
 - Eight Windows palettes plus a **System** option, with a preview-based theme picker.
 - Searchable 62-locale language selector with native names and RTL/LTR support.
-- Android v1.2.0 fixes MIUI/Android 10 force-dark inverting near-black text on the light themes.
+- v1.2.0 fixes MIUI and Android 10 force-dark inverting near-black text on the light themes.
 
-> **Localization status:** Android exposes all 62 locales. The current build reuses the Windows
-> catalogs for **304 of 376 strings (80.9%)**. The remaining **72 Android-only or
-> count/plural-incompatible strings remain English** and are documented in the
+> **Localization status:** Android exposes all 62 locales, but the current build reuses the
+> Windows catalogs for **304 of 376 strings (80.9%)**. The remaining **72 Android-only or
+> count/plural-incompatible strings are English** and are listed in the
 > [localization report](android/tools/localization-report.md). Persian is fully translated
 > (376/376 keys). No translations were invented.
-
-## Android screenshots
-
-All Android screenshots below are from the signed **v1.2.0** application on a Redmi 8
-(Android 10). They are real device captures, cropped only to remove the system status and
-navigation bars.
-
-### Downloads and settings
-
-| Downloads - Arctic (light) | Settings - English (Crimson) |
-| --- | --- |
-| <img src="assets/screenshots/android/downloads-arctic.jpg" alt="Android Downloads screen in the Arctic light theme" width="100%"> | <img src="assets/screenshots/android/settings-english.jpg" alt="Android Settings screen in English with the Crimson theme" width="100%"> |
-| **Settings - Arabic (RTL, Crimson)** | **Settings - Persian (RTL, Crimson)** |
-| <img src="assets/screenshots/android/settings-arabic.jpg" alt="Android Settings screen in Arabic with a right-to-left layout" width="100%"> | <img src="assets/screenshots/android/settings-crimson.jpg" alt="Android Settings screen in Persian with a right-to-left layout" width="100%"> |
-
-### Themes
-
-All eight Windows palettes are available in Android Settings, plus **System**.
-
-| Obsidian | Crimson | Midnight | Evergreen |
-| --- | --- | --- | --- |
-| <img src="assets/screenshots/android/theme-obsidian.jpg" alt="Android Settings in the Obsidian theme" width="100%"><br><sub>Obsidian - dark</sub> | <img src="assets/screenshots/android/settings-crimson.jpg" alt="Android Settings in the Crimson theme" width="100%"><br><sub>Crimson - dark</sub> | <img src="assets/screenshots/android/theme-midnight.jpg" alt="Android Settings in the Midnight theme" width="100%"><br><sub>Midnight - dark</sub> | <img src="assets/screenshots/android/theme-evergreen.jpg" alt="Android Settings in the Evergreen theme" width="100%"><br><sub>Evergreen - dark</sub> |
-| **Noir** | **Titanium** | **Arctic** | **Ivory** |
-| <img src="assets/screenshots/android/theme-noir.jpg" alt="Android Settings in the Noir theme" width="100%"><br><sub>Noir - dark</sub> | <img src="assets/screenshots/android/theme-titanium.jpg" alt="Android Settings in the Titanium theme" width="100%"><br><sub>Titanium - dark</sub> | <img src="assets/screenshots/android/theme-arctic.jpg" alt="Android Settings in the Arctic light theme" width="100%"><br><sub>Arctic - light</sub> | <img src="assets/screenshots/android/theme-ivory.jpg" alt="Android Settings in the Ivory light theme" width="100%"><br><sub>Ivory - light</sub> |
-
-### Theme picker and language selector
-
-| Theme picker | Language selector |
-| --- | --- |
-| <img src="assets/screenshots/android/theme-picker.jpg" alt="Android theme picker showing previews for all eight themes and System" width="100%"> | <img src="assets/screenshots/android/language-selector.jpg" alt="Android searchable language selector with native language names" width="100%"> |
-| <sub>All eight palettes, each with a preview and selected state.</sub> | <sub>62 locales, searchable by native or English name.</sub> |
-
-## Windows desktop screenshots
-
-| Dashboard | Batch download |
-| --- | --- |
-| <img src="assets/screenshots/dashboard-dark.png" alt="Windows Dashboard with download, speed, network and storage summaries" width="100%"> | <img src="assets/screenshots/batch-dark.png" alt="Windows Batch download screen with URL list and pattern scan tabs" width="100%"> |
-| **Downloads - dark** | **Downloads - light** |
-| <img src="assets/screenshots/downloads-dark.png" alt="Windows Downloads workspace in the dark theme" width="100%"> | <img src="assets/screenshots/downloads-light.png" alt="Windows Downloads workspace in the light theme" width="100%"> |
 
 ## Quick start
 
@@ -295,9 +266,9 @@ Running `python d.py` with no arguments opens the interactive terminal interface
   instead of failing silently.
 - **Android is sideloaded.** Builds from v1.1.3 onward share a release key and upgrade in place.
   The old v1.0.0 debug-signed build must be uninstalled first.
-- **Android localization is partially mapped.** 304 of 376 strings (80.9%) reuse the Windows
-  catalogs; 72 Android-only or count/plural-incompatible strings remain English. Persian is
-  complete. See [I18N_STATUS.md](I18N_STATUS.md) and the
+- **Android localization is partially mapped.** The [Android section](#android) documents the
+  current coverage and the remaining English-only strings. See also
+  [I18N_STATUS.md](I18N_STATUS.md) and the
   [Android localization report](android/tools/localization-report.md).
 - **Translations are machine-assisted.** All 62 Windows locales carry the full 1,125-key
   vocabulary, but native-speaker review is still recommended. No translation was invented for
