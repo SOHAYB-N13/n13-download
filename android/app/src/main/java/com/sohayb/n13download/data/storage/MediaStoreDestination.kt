@@ -35,7 +35,11 @@ class MediaStoreDestination(
 
     private val safeFolder: String = SafePath.safeFolder(folder)
 
-    /** Relative path must be `Downloads/<sub>/` with a trailing slash. */
+    /**
+     * Relative path must be exactly `Download/` or `Download/<sub>/` with a
+     * trailing slash. Queries compare it with `=` (not `LIKE`) so the Downloads
+     * root can never see files that live inside a subfolder.
+     */
     private val relativePath: String
         get() = buildString {
             append(Environment.DIRECTORY_DOWNLOADS)
@@ -53,7 +57,7 @@ class MediaStoreDestination(
             "Downloads/$safeFolder"
         }
 
-    /** The path a user would type in a file manager, e.g. `Downloads/N13-Download/`. */
+    /** The path a user would type in a file manager, e.g. `Downloads/` or `Downloads/<sub>/`. */
     override val friendlyPath: String
         get() = if (safeFolder.isEmpty()) {
             "Downloads/"
@@ -76,9 +80,9 @@ class MediaStoreDestination(
         val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME)
         // Only completed entries count: our own in-flight files must not look
         // like duplicates to the user.
-        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND " +
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
             "${MediaStore.MediaColumns.IS_PENDING} = 0"
-        val args = arrayOf("%$relativePath%")
+        val args = arrayOf(relativePath)
 
         runCatching {
             context.contentResolver.query(collection(), projection, selection, args, null)
@@ -96,9 +100,9 @@ class MediaStoreDestination(
         SafePath.validate(name) ?: return false
         val projection = arrayOf(MediaStore.MediaColumns._ID)
         val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND " +
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
             "${MediaStore.MediaColumns.IS_PENDING} = 0"
-        val args = arrayOf(name, "%$relativePath%")
+        val args = arrayOf(name, relativePath)
         return runCatching {
             context.contentResolver.query(collection(), projection, selection, args, null)
                 ?.use { it.count > 0 } ?: false
@@ -108,8 +112,8 @@ class MediaStoreDestination(
     override suspend fun delete(name: String): Boolean {
         SafePath.validate(name) ?: return false
         val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-        val args = arrayOf(name, "%$relativePath%")
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        val args = arrayOf(name, relativePath)
         return runCatching {
             context.contentResolver.delete(collection(), selection, args) > 0
         }.getOrDefault(false)
@@ -148,16 +152,14 @@ class MediaStoreDestination(
 
     /**
      * The folder as an external-storage document, so "Open Folder" can reveal
-     * `Downloads/N13-Download/` instead of the file.
+     * the destination folder (the public `Downloads` root or a subfolder).
      *
      * MediaStore has no URI for a folder, so the document is addressed through
      * the external-storage provider using the same relative path this destination
-     * writes to.  Returns null when the folder name is empty (the whole
-     * Downloads folder), because addressing the volume root as a document is
-     * provider-specific and the caller's path fallback is more reliable there.
+     * writes to. `primary:Download` is the public Downloads directory itself,
+     * which DocumentsUI can open; it is not the storage volume root.
      */
     override fun folderUri(name: String): Uri? {
-        if (safeFolder.isEmpty()) return null
         val relative = relativePath.trimEnd('/')
         return runCatching {
             DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:$relative")
@@ -170,8 +172,8 @@ class MediaStoreDestination(
         SafePath.validate(name) ?: return null
         val projection = arrayOf(MediaStore.MediaColumns._ID)
         val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-        val args = arrayOf(name, "%$relativePath%")
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        val args = arrayOf(name, relativePath)
         return runCatching {
             context.contentResolver.query(collection(), projection, selection, args, null)
                 ?.use { cursor ->

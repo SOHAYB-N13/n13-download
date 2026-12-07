@@ -84,9 +84,9 @@ class DataStoreSettingsProvider(context: Context) : SettingsProvider {
         // Older builds defaulted to app-private storage with no sub-folder,
         // which left finished files buried in Android/data/.../files/Download.
         // A row that still carries that exact legacy combination is upgraded
-        // once to the public Downloads/N13-Download/ default.  A user who
-        // deliberately picked a SAF tree, or typed their own folder, is left
-        // untouched because their stored values no longer match the legacy pair.
+        // once to the public Downloads/ default.  A user who deliberately picked
+        // a SAF tree, a sub-folder, or typed their own folder is left untouched
+        // because their stored values no longer match the legacy triple.
         val storedKind = this[Keys.DESTINATION_KIND]
         val storedFolder = this[Keys.DESTINATION_FOLDER]
         val storedUri = this[Keys.DESTINATION_URI]

@@ -8,9 +8,11 @@ import com.sohayb.n13download.data.storage.DestinationFactoryImpl
 import com.sohayb.n13download.domain.model.DestinationKind
 import com.sohayb.n13download.domain.model.DownloadSettings
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -20,8 +22,8 @@ import org.junit.runner.RunWith
  * Proves the *default* download destination behaves the way a user expects.
  *
  * The user-visible requirement is blunt: a download that needs no configuration
- * must land in the shared Downloads folder, under `N13-Download`, where any file
- * manager can find it — and the folder must come into existence by itself.
+ * must land directly in the shared Downloads folder, where any file manager can
+ * find it — and the folder must exist by itself.
  *
  * This exercises the real [DestinationFactoryImpl] against the real MediaStore,
  * not a sandbox: it writes through the same path a real download takes.
@@ -45,17 +47,21 @@ class DefaultDestinationDeviceTest {
     }
 
     /**
-     * A brand-new install must target `Downloads/N13-Download/` with no setup.
+     * A brand-new install must target the public `Downloads/` root with no setup.
      *
      * This is the assertion that would have failed before the default was
-     * changed: a fresh install used to inherit an empty/legacy destination.
+     * changed: a fresh install used to inherit an app-private destination (and
+     * later a N13-specific sub-folder).
      */
     @Test
     fun defaultSettings_targetTheSharedDownloadsFolder() {
         val settings = DownloadSettings()
 
         assertEquals(DestinationKind.MEDIA_STORE, settings.destinationKind)
-        assertEquals("N13-Download", settings.destinationFolder)
+        assertTrue(
+            "the default folder must be the Downloads root",
+            settings.destinationFolder.isEmpty(),
+        )
         assertEquals(DownloadSettings.DEFAULT_FOLDER, settings.destinationFolder)
     }
 
@@ -65,13 +71,13 @@ class DefaultDestinationDeviceTest {
         val destination = factory.create(defaultSettings())
 
         assertEquals(DestinationKind.MEDIA_STORE, destination.kind)
-        assertEquals("Downloads/N13-Download/", destination.friendlyPath)
+        assertEquals("Downloads/", destination.friendlyPath)
         assertTrue("the destination must be usable", destination.isAvailable())
     }
 
     /**
-     * Writing through the default destination must create
-     * `Downloads/N13-Download/` on the shared volume and publish the file.
+     * Writing through the default destination must publish the file directly in
+     * `Downloads/` on the shared volume.
      *
      * The folder is created implicitly by MediaStore from `RELATIVE_PATH`, which
      * is what makes this work without a storage permission on modern Android.
@@ -96,10 +102,13 @@ class DefaultDestinationDeviceTest {
         assertTrue("exists() should agree", destination.exists(name))
 
         // …and it must be physically present in the shared Downloads folder.
-        val onDisk = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "${DownloadSettings.DEFAULT_FOLDER}/$name",
-        )
+        val publicDownloads =
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val onDisk = if (DownloadSettings.DEFAULT_FOLDER.isBlank()) {
+            File(publicDownloads, name)
+        } else {
+            File(publicDownloads, "${DownloadSettings.DEFAULT_FOLDER}/$name")
+        }
         assertTrue("the file must exist at ${onDisk.absolutePath}", onDisk.exists())
         assertTrue(
             "the containing folder must itself have been created",
@@ -144,6 +153,49 @@ class DefaultDestinationDeviceTest {
             !destination.exists(name),
         )
         destination.abort(name)
+    }
+
+    /**
+     * "Chosen folder" without a folder must fail, never fall back to app storage.
+     *
+     * The old factory silently returned an app-storage destination for this
+     * state, so a download could land in `Android/data/...` while the user
+     * believed they had selected a folder. The destination must instead report
+     * itself unavailable; the add/queue path then surfaces the standard
+     * "Cannot write to the destination folder" message.
+     */
+    @Test
+    fun treeWithoutUri_isUnavailableAndNeverFallsBackToAppStorage() = runBlocking {
+        val destination = factory.create(
+            DownloadSettings(
+                destinationKind = DestinationKind.TREE,
+                destinationUri = "",
+                destinationFolder = DownloadSettings.DEFAULT_FOLDER,
+            ),
+        )
+
+        assertFalse(
+            "A chosen-folder destination without a folder must not be usable",
+            destination.isAvailable(),
+        )
+
+        var failed = false
+        try {
+            destination.openOutput("must-not-exist.bin")
+        } catch (_: IOException) {
+            failed = true
+        }
+        assertTrue("openOutput must fail instead of writing anywhere", failed)
+
+        val appStorageFile = File(
+            File(factory.appDownloadRoot(), DownloadSettings.DEFAULT_FOLDER),
+            "must-not-exist.bin",
+        )
+        assertFalse(
+            "The unavailable destination must not create a file in app storage: " +
+                appStorageFile.absolutePath,
+            appStorageFile.exists(),
+        )
     }
 
     private fun defaultSettings() = DownloadSettings(

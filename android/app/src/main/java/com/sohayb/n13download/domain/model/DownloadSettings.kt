@@ -10,9 +10,10 @@ package com.sohayb.n13download.domain.model
 data class DownloadSettings(
     // --- Destination -------------------------------------------------------
     /**
-     * Public `Downloads/N13-Download/` through MediaStore by default, so a
-     * finished file lands where the user expects to find it and stays visible
-     * to every other app.  `APP` and `TREE` remain available as opt-ins.
+     * Public `Downloads/` through MediaStore by default, so a finished file
+     * lands in the folder the user expects and stays visible to every other app.
+     * `APP` and `TREE` remain available as opt-ins; an explicit sub-folder can
+     * still be configured.
      */
     val destinationKind: DestinationKind = DestinationKind.MEDIA_STORE,
     /** SAF tree URI or MediaStore subfolder name, depending on [destinationKind]. */
@@ -94,13 +95,14 @@ data class DownloadSettings(
         const val MIN_CONCURRENT = 1
 
         /**
-         * The default sub-folder inside the public Downloads collection.
+         * The default folder inside the public Downloads collection.
          *
-         * Every normal download goes to `Downloads/N13-Download/`, which is
-         * created on demand, so the user never has to make it by hand and never
-         * has to guess where a file went.
+         * Empty means the public `Downloads/` root itself. N13 does not create
+         * an app-specific sub-folder by default, so a fresh install saves files
+         * where every file manager looks first. Users who configured a
+         * sub-folder (including the historical `N13-Download`) keep it.
          */
-        const val DEFAULT_FOLDER = "N13-Download"
+        const val DEFAULT_FOLDER = ""
 
         /** The N13 brand red, matching `--accent` in the Windows tokens. */
         const val DEFAULT_ACCENT = 0xFFEF4444L

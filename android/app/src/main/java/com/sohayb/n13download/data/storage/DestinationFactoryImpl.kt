@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import com.sohayb.n13download.R
+import com.sohayb.n13download.core.N13Errors
 import com.sohayb.n13download.domain.download.DestinationFactory
 import com.sohayb.n13download.domain.download.DownloadDestination
 import com.sohayb.n13download.domain.model.DestinationKind
@@ -58,13 +60,14 @@ class DestinationFactoryImpl(private val context: Context) : DestinationFactory 
             DestinationKind.TREE -> {
                 val uri = settings.destinationUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
                 if (uri == null) {
-                    // The grant is gone; fall back to app storage rather than failing.
-                    FileDirectoryDestination(
-                        context = context,
-                        rootDirectory = appDownloadRoot(),
-                        folder = settings.destinationFolder,
-                        kind = DestinationKind.APP,
-                        labelPrefix = "App storage",
+                    // "Chosen folder" without a folder is not a destination. Never
+                    // fall back to app storage: report it unavailable so the add /
+                    // queue path asks the user to choose a folder instead of
+                    // silently writing into Android/data/...
+                    UnavailableDestination(
+                        kind = DestinationKind.TREE,
+                        displayPath = context.getString(R.string.dest_chosen_folder),
+                        reason = N13Errors.DESTINATION_UNAVAILABLE,
                     )
                 } else {
                     TreeDestination(context, uri, settings.destinationFolder)

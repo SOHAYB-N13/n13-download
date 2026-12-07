@@ -254,7 +254,11 @@ fun AddDownloadScreen(
             N13Card {
                 N13InfoRow(
                     label = stringResource(R.string.add_destination),
-                    value = destinationLabel(state.settings.destinationKind, state.settings.destinationFolder),
+                    value = destinationLabel(
+                        kind = state.settings.destinationKind,
+                        folder = state.settings.destinationFolder,
+                        treeUri = state.settings.destinationUri,
+                    ),
                     icon = N13Icons.Folder,
                     mono = true,
                     ltr = true,
@@ -623,12 +627,16 @@ private fun analysisMeta(analysis: DownloadAnalysis): String {
 }
 
 @Composable
-private fun destinationLabel(kind: DestinationKind, folder: String): String =
-    com.sohayb.n13download.ui.util.DestinationLabels.pathLabel(
-        context = LocalContext.current,
-        kind = kind,
-        folder = folder,
-    )
+private fun destinationLabel(
+    kind: DestinationKind,
+    folder: String,
+    treeUri: String,
+): String = com.sohayb.n13download.ui.util.DestinationLabels.resolvedLabel(
+    context = LocalContext.current,
+    kind = kind,
+    folder = folder,
+    treeUri = treeUri,
+)
 
 private fun isValidChecksum(value: String): Boolean {
     val clean = value.trim()

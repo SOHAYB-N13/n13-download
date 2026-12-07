@@ -1,9 +1,6 @@
 package com.sohayb.n13download
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -43,12 +40,13 @@ import org.junit.runner.RunWith
  * End-to-end proof of the "Open Folder" fix.
  *
  * This downloads a **real** file through the real engine and storage layer, then
- * asks the shipped [FileActions] for the folder intents for that finished task and
- * checks them against the device's real package manager.
+ * asks the shipped [FileActions] what it would send for that finished task.
  *
- * That is the closest automated equivalent of the manual steps: download a file,
- * tap Open Folder, and confirm a file manager would actually be launched instead
- * of the "No app can open this file type" error.
+ * The destination is app storage, which has no document provider. Open Folder
+ * therefore cannot hand a folder to another app at all; what it must do is
+ * refuse cleanly. Before this regression test existed it fell back to a
+ * `file://` URI, which the platform rejects with `FileUriExposedException` —
+ * crashing the app on Android 10.
  */
 @RunWith(AndroidJUnit4::class)
 class OpenFolderEndToEndDeviceTest {
@@ -124,11 +122,11 @@ class OpenFolderEndToEndDeviceTest {
     }
 
     /**
-     * The real thing: complete a download, then confirm Open Folder points at the
-     * folder and resolves to a launchable activity.
+     * The real thing: complete a download, then confirm Open Folder never builds
+     * a `file://` candidate and the action itself returns without crashing.
      */
     @Test
-    fun afterARealDownload_openFolderResolvesToAFileManager() = runBlocking {
+    fun afterARealDownload_openFolderNeverBuildsAFileUriAndDoesNotCrash() = runBlocking {
         val outcome = manager.addDownload(
             AddDownloadRequest(url = server.url(), filename = "openfolder.bin", startNow = true),
         )
@@ -156,45 +154,29 @@ class OpenFolderEndToEndDeviceTest {
         assertNotNull("A completed app-storage download must have a file path", filePath)
         assertTrue("The downloaded file should exist on disk", File(filePath!!).exists())
 
-        // Now the actual assertion under test: the folder intents for this task.
+        // App storage has no document provider, so there is no folder a file
+        // manager can be handed. Open Folder must refuse cleanly instead of
+        // falling back to a file:// URI: the platform rejects those with
+        // FileUriExposedException before resolution, which is the crash this
+        // test exists to prevent from coming back.
         val intents = FileActions.folderIntentsForTask(finished, manager)
-        assertTrue("Open Folder produced no candidate intents", intents.isNotEmpty())
-
-        // At least one candidate must resolve, otherwise the user gets the toast
-        // this bug was reported for. openFolder() tries them in order, so it is
-        // the *set* that has to cover the device.
-        val resolvable = intents.filter { it.resolveActivity(context.packageManager) != null }
         assertTrue(
-            "No candidate folder intent resolves on this device — the user would see " +
-                "\"No file manager can open this folder\". Tried: " +
+            "App storage must not produce a file:// folder candidate: " +
                 intents.map { "${it.data} [${it.type}]" },
-            resolvable.isNotEmpty(),
+            intents.none { it.data?.scheme == "file" },
+        )
+        assertTrue(
+            "App storage has no document provider, so no folder intent is possible: " +
+                intents.map { "${it.data} [${it.type}]" },
+            intents.isEmpty(),
         )
 
-        // Every candidate must target a *folder*, never the downloaded file.
-        val fileUri = Uri.fromFile(File(filePath!!))
-        resolvable.forEach { intent ->
-            assertTrue(
-                "Open Folder must never address the downloaded file (${intent.data})",
-                intent.data != fileUri,
-            )
-            assertTrue(
-                "A folder intent must carry a folder MIME type, was ${intent.type}",
-                intent.type == DocumentsContract.Document.MIME_TYPE_DIR ||
-                    intent.type == "resource/folder",
-            )
-        }
-
-        // The path fallback must point at the containing folder.
-        val expectedFolder = File(filePath).parentFile!!.absolutePath
-        val pathIntents = intents.filter { it.data?.scheme == "file" }
-        assertTrue("Open Folder must offer a file:// fallback", pathIntents.isNotEmpty())
-        pathIntents.forEach { intent ->
-            assertEquals(
-                "Open Folder must reveal the folder that holds the file",
-                expectedFolder,
-                intent.data!!.path,
-            )
+        // The exact action that crashed: it must return cleanly (a toast is the
+        // correct outcome for app storage), never throw.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            runBlocking {
+                FileActions.openFolder(context, manager, finished)
+            }
         }
     }
 

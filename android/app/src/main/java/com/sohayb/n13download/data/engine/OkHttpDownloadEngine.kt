@@ -474,10 +474,32 @@ class OkHttpDownloadEngine : DownloadEngine {
         listener.onProgress(totalSize, totalSize, 0.0, speed.overallSpeed(), 0.0)
 
         val digest = request.task.checksum.takeIf { it.isNotBlank() }?.let(DigestTarget::of)
-        val mergeError = mergeParts(parts, request.destination, request.targetFilename, totalSize, digest)
-        if (mergeError != null) {
-            Log.w(TAG, "merge failed: $mergeError")
-            return EngineOutcome.Failed(mergeError)
+        val merge = mergeParts(
+            parts = parts,
+            destination = request.destination,
+            name = request.targetFilename,
+            expectedSize = totalSize,
+            digest = digest,
+            control = control,
+        )
+        when (merge) {
+            is MergeResult.Failure -> {
+                Log.w(TAG, "merge failed: ${merge.message}")
+                return EngineOutcome.Failed(merge.message)
+            }
+
+            MergeResult.Stopped -> {
+                // A pause or cancel during the merge must not publish the file.
+                // The parts stay on disk, so resuming re-merges instead of
+                // re-downloading.
+                return if (control.isCancelled) {
+                    EngineOutcome.Cancelled(completedBytes.get())
+                } else {
+                    EngineOutcome.Paused(completedBytes.get())
+                }
+            }
+
+            MergeResult.Success -> Unit
         }
 
         digest?.verify()?.let { mismatch ->
@@ -745,11 +767,25 @@ class OkHttpDownloadEngine : DownloadEngine {
     // ------------------------------------------------------------------ //
 
     /**
+     * The result of writing the parts into the destination.
+     *
+     * [Stopped] is deliberately distinct from [Failure]: a pause/cancel is not
+     * an error, and the part files must survive so a later resume can merge
+     * again without re-downloading anything.
+     */
+    private sealed interface MergeResult {
+        data object Success : MergeResult
+        data object Stopped : MergeResult
+        data class Failure(val message: String) : MergeResult
+    }
+
+    /**
      * Writes the parts into the destination in order.
      *
      * Every part must exist and be complete before anything is written, so a
-     * partial merge can never be published.  Returns an error message, or null on
-     * success.
+     * partial merge can never be published.  The merge polls [control] at every
+     * chunk boundary: a pause or cancel during merging aborts the pending
+     * destination entry instead of publishing a file the user stopped.
      */
     private suspend fun mergeParts(
         parts: List<DownloadPart>,
@@ -757,24 +793,37 @@ class OkHttpDownloadEngine : DownloadEngine {
         name: String,
         expectedSize: Long,
         digest: DigestTarget?,
-    ): String? {
+        control: EngineControl,
+    ): MergeResult {
         for (part in parts) {
-            if (!part.file.exists()) return "Missing segment file ${part.index}"
+            if (!part.file.exists()) {
+                return MergeResult.Failure("Missing segment file ${part.index}")
+            }
             if (part.file.length() < part.size) {
-                return "Segment ${part.index} is incomplete " +
-                    "(${part.file.length()}/${part.size} bytes)"
+                return MergeResult.Failure(
+                    "Segment ${part.index} is incomplete " +
+                        "(${part.file.length()}/${part.size} bytes)",
+                )
             }
         }
+
+        if (control.stopRequested) return MergeResult.Stopped
 
         var written = 0L
         return try {
             destination.abort(name)
             val output = BufferedOutputStream(destination.openOutput(name), WRITE_BUFFER)
+            var stopped = false
             try {
                 val buffer = ByteArray(MERGE_CHUNK)
                 for (part in parts) {
+                    if (stopped) break
                     part.file.inputStream().use { input ->
-                        while (true) {
+                        while (!stopped) {
+                            if (control.stopRequested) {
+                                stopped = true
+                                break
+                            }
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
@@ -783,21 +832,26 @@ class OkHttpDownloadEngine : DownloadEngine {
                         }
                     }
                 }
-                output.flush()
+                if (!stopped) output.flush()
             } finally {
                 runCatching { output.close() }
             }
 
+            if (stopped) {
+                runCatching { destination.abort(name) }
+                return MergeResult.Stopped
+            }
+
             if (expectedSize > 0L && written != expectedSize) {
                 destination.abort(name)
-                return "Merged size mismatch: $written != $expectedSize bytes"
+                return MergeResult.Failure("Merged size mismatch: $written != $expectedSize bytes")
             }
 
             destination.finalize(name)
-            null
+            MergeResult.Success
         } catch (failure: Throwable) {
             runCatching { destination.abort(name) }
-            N13Errors.friendly(failure)
+            MergeResult.Failure(N13Errors.friendly(failure))
         }
     }
 

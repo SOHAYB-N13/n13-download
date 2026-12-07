@@ -48,15 +48,18 @@ class OpenFolderIntentDeviceTest {
         val primary = intents.first()
         assertTrue(
             "The primary intent must declare a folder type, was ${primary.type}",
-            primary.type == DocumentsContract.Document.MIME_TYPE_DIR ||
-                primary.type == "resource/folder",
+            primary.type == DocumentsContract.Document.MIME_TYPE_DIR,
+        )
+        assertTrue(
+            "The primary intent must be a content document, was ${primary.data}",
+            primary.data?.scheme == "content",
         )
 
         // It must never point at the finished file itself.
         val data = primary.data?.toString().orEmpty()
         assertTrue(
-            "Open Folder must not address the downloaded file ($data)",
-            !data.endsWith(".bin") || data.contains(DownloadSettings.DEFAULT_FOLDER),
+            "Open Folder must address the public Downloads folder, was $data",
+            data.contains("Download"),
         )
 
         // If the directory intent does not resolve, the user gets the very toast
@@ -69,23 +72,28 @@ class OpenFolderIntentDeviceTest {
     }
 
     /**
-     * The on-disk fallback must exist too: some file managers only accept a
-     * plain path, and on API 26-28 it is the only route.
+     * No candidate may be a `file://` URI.
+     *
+     * An app targeting Android 7 or newer cannot send one: the platform throws
+     * `FileUriExposedException` before the intent is resolved. The old on-disk
+     * path fallback did exactly that, so "Open Folder" crashed the app whenever
+     * it was the only candidate — app storage on Android 10 (no document
+     * provider) and the public Downloads folder on API 26-28.
      */
     @Test
-    fun openFolder_alsoOffersAnOnDiskPathCandidate() {
-        val pathIntent = folderIntents().firstOrNull { it.data?.scheme == "file" }
+    fun openFolder_neverOffersAFileUriCandidate() {
+        val fileIntents = folderIntents().filter { it.data?.scheme == "file" }
 
-        assertNotNull("Open Folder must offer a file:// path fallback", pathIntent)
         assertTrue(
-            "The path fallback must point at the folder, not a file",
-            pathIntent!!.data!!.path.orEmpty().contains(DownloadSettings.DEFAULT_FOLDER),
+            "Open Folder must never send a file:// URI, it crashes the app: " +
+                fileIntents.map { it.data },
+            fileIntents.isEmpty(),
         )
     }
 
     /**
      * On API 29+ the folder URI must come from the destination itself, i.e. be a
-     * document URI for `Downloads/N13-Download`.
+     * document URI for the public Downloads folder.
      */
     @Test
     fun openFolder_usesTheFolderDocumentUriOnScopedStorage() {
@@ -104,8 +112,8 @@ class OpenFolderIntentDeviceTest {
 
         assertNotNull("MediaStore destination must expose a folder URI", folderUri)
         assertTrue(
-            "Folder URI should address the N13-Download folder, was $folderUri",
-            folderUri!!.toString().contains(DownloadSettings.DEFAULT_FOLDER),
+            "Folder URI should address Downloads, was $folderUri",
+            folderUri!!.toString().contains("Download"),
         )
     }
 }

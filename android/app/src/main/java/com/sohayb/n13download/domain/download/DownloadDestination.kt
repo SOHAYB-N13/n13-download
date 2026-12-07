@@ -17,12 +17,12 @@ interface DownloadDestination {
 
     val kind: DestinationKind
 
-    /** What the user sees, e.g. `Downloads/N13-Download` or `App storage`. */
+    /** What the user sees, e.g. `Downloads` or `App storage`. */
     val displayPath: String
 
     /**
-     * The location phrased the way a user would say it — a public, browsable
-     * path where one exists (`Downloads/N13-Download/`), otherwise the same as
+     * The location phrased the way a user would say it - a public, browsable
+     * path where one exists (`Downloads/` or `Downloads/<sub>/`), otherwise the same as
      * [displayPath].  Shown on Properties and in the Add Download summary so the
      * answer to "where did my file go?" is always one line.
      */

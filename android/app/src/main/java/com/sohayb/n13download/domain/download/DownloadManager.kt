@@ -410,15 +410,6 @@ class DownloadManager(
         destinationFor(task).folderUri(task.filename)
     }
 
-    /**
-     * The destination's folder reference as persisted on the task, i.e. the
-     * MediaStore sub-folder name or SAF document id.  Lets a caller rebuild an
-     * on-disk path when [filePathFor] returns null under scoped storage.
-     */
-    suspend fun folderReferenceFor(task: DownloadTask): String = withContext(Dispatchers.IO) {
-        destinationFor(task).reference
-    }
-
     /** Deletes the finished file from its destination. Never touches the task row. */
     suspend fun deleteFile(task: DownloadTask): Boolean = withContext(Dispatchers.IO) {
         runCatching { destinationFor(task).delete(task.filename) }.getOrDefault(false)
