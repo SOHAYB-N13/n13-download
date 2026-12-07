@@ -5,6 +5,7 @@
          before the first frame is drawn (no white flash on cold start). -->
     <style name="Theme.N13DownloadManager" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/n13_background</item>
+        <item name="android:forceDarkAllowed">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>

@@ -21,11 +21,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -39,9 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sohayb.n13download.R
@@ -50,11 +58,11 @@ import com.sohayb.n13download.core.BrowserHeaders
 import com.sohayb.n13download.core.N13Format
 import com.sohayb.n13download.domain.download.DownloadManager
 import com.sohayb.n13download.domain.model.AppLanguage
+import com.sohayb.n13download.domain.model.AppTheme
 import com.sohayb.n13download.domain.model.ConnectionMode
 import com.sohayb.n13download.domain.model.DestinationKind
 import com.sohayb.n13download.domain.model.DownloadSettings
 import com.sohayb.n13download.domain.model.DuplicatePolicy
-import com.sohayb.n13download.domain.model.ThemeMode
 import com.sohayb.n13download.ui.components.N13Card
 import com.sohayb.n13download.ui.components.N13Chip
 import com.sohayb.n13download.ui.components.N13Icons
@@ -67,6 +75,7 @@ import com.sohayb.n13download.ui.permission.NotificationPermissionState
 import com.sohayb.n13download.ui.permission.rememberNotificationPermission
 import com.sohayb.n13download.ui.theme.LocalN13Colors
 import com.sohayb.n13download.ui.theme.N13AccentSwatches
+import com.sohayb.n13download.ui.theme.N13Palettes
 import com.sohayb.n13download.ui.theme.N13PillShape
 import com.sohayb.n13download.ui.theme.N13Shapes
 
@@ -117,10 +126,12 @@ fun SettingsScreen(
         }
     }
 
+    val scrollState = rememberScrollState()
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(scrollState),
     ) {
         N13PageHeader(
             titleRes = R.string.settings_title,
@@ -331,15 +342,9 @@ fun SettingsScreen(
 
         // ---- Appearance -----------------------------------------------------
         SettingsGroup(title = stringResource(R.string.settings_group_appearance)) {
-            ChoiceRow(
-                label = stringResource(R.string.settings_theme),
-                options = listOf(
-                    ThemeMode.DARK to stringResource(R.string.theme_dark),
-                    ThemeMode.LIGHT to stringResource(R.string.theme_light),
-                    ThemeMode.SYSTEM to stringResource(R.string.theme_system),
-                ),
-                selected = settings.themeMode,
-                onSelect = viewModel::setThemeMode,
+            ThemePicker(
+                selected = settings.theme,
+                onSelect = viewModel::setTheme,
             )
             AccentRow(
                 current = settings.accentColor,
@@ -349,10 +354,7 @@ fun SettingsScreen(
 
         // ---- Language -------------------------------------------------------
         SettingsGroup(title = stringResource(R.string.settings_group_language)) {
-            ChoiceRow(
-                label = stringResource(R.string.settings_language),
-                hint = stringResource(R.string.settings_language_hint),
-                options = AppLanguage.entries.map { it to it.nativeName },
+            LanguagePicker(
                 selected = settings.language,
                 onSelect = { language ->
                     // Persist first, then rebuild the UI so the new language is
@@ -539,6 +541,350 @@ private fun <T> ChoiceRow(
                     onClick = { onSelect(value) },
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePicker(
+    selected: AppTheme,
+    onSelect: (AppTheme) -> Unit,
+) {
+    val n13 = LocalN13Colors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_theme),
+            style = MaterialTheme.typography.bodyMedium,
+            color = n13.text1,
+        )
+        Spacer(Modifier.height(10.dp))
+        AppTheme.entries.chunked(2).forEach { rowThemes ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rowThemes.forEach { theme ->
+                    ThemeCard(
+                        theme = theme,
+                        selected = theme == selected,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelect(theme) },
+                    )
+                }
+                if (rowThemes.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun ThemeCard(
+    theme: AppTheme,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val n13 = LocalN13Colors.current
+    val palette = if (theme == AppTheme.SYSTEM) null else N13Palettes[theme]
+    val previewBackground = palette?.background ?: n13.background
+    val previewCard = palette?.card ?: n13.card
+    val previewAccent = palette?.accent ?: n13.accent
+
+    Row(
+        modifier = modifier
+            .height(56.dp)
+            .clip(N13Shapes.small)
+            .background(n13.card)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) n13.accent else n13.border,
+                shape = N13Shapes.small,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 34.dp, height = 36.dp)
+                .clip(N13Shapes.extraSmall)
+                .background(previewBackground),
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 6.dp, top = 7.dp)
+                    .size(width = 22.dp, height = 15.dp)
+                    .clip(N13Shapes.extraSmall)
+                    .background(previewCard),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(5.dp)
+                    .size(7.dp)
+                    .clip(N13PillShape)
+                    .background(previewAccent),
+            )
+        }
+        Spacer(Modifier.width(7.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (theme == AppTheme.SYSTEM) {
+                    stringResource(R.string.theme_system)
+                } else {
+                    theme.displayName
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = n13.text1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (theme != AppTheme.SYSTEM) {
+                Text(
+                    text = stringResource(
+                        if (theme.isDark) R.string.theme_dark else R.string.theme_light,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = n13.text3,
+                    maxLines = 1,
+                )
+            }
+        }
+        if (selected) {
+            Icon(
+                imageVector = N13Icons.Check,
+                contentDescription = null,
+                tint = n13.accent,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LanguagePicker(
+    selected: AppLanguage,
+    onSelect: (AppLanguage) -> Unit,
+) {
+    val n13 = LocalN13Colors.current
+    var open by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_language),
+            style = MaterialTheme.typography.bodyMedium,
+            color = n13.text1,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = stringResource(R.string.settings_language_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = n13.text3,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(N13Shapes.small)
+                .background(n13.secondary)
+                .border(1.dp, n13.borderStrong, N13Shapes.small)
+                .clickable { open = true }
+                .testTag("language_picker")
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = N13Icons.Globe,
+                contentDescription = null,
+                tint = n13.text2,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = selected.nativeName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = n13.text1,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = selected.englishName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = n13.text3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = N13Icons.ChevronDown,
+                contentDescription = null,
+                tint = n13.text3,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+
+    if (open) {
+        LanguageDialog(
+            selected = selected,
+            onSelect = { language ->
+                onSelect(language)
+                open = false
+            },
+            onDismiss = { open = false },
+        )
+    }
+}
+
+@Composable
+private fun LanguageDialog(
+    selected: AppLanguage,
+    onSelect: (AppLanguage) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val n13 = LocalN13Colors.current
+    var query by remember { mutableStateOf("") }
+    val languages = remember(query) {
+        val needle = query.trim()
+        if (needle.isEmpty()) {
+            AppLanguage.entries
+        } else {
+            AppLanguage.entries.filter {
+                it.nativeName.contains(needle, ignoreCase = true) ||
+                    it.englishName.contains(needle, ignoreCase = true) ||
+                    it.tag.contains(needle, ignoreCase = true)
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(n13.background.copy(alpha = 0.72f))
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .heightIn(max = 600.dp)
+                    .clip(N13Shapes.large)
+                    .background(n13.elevated)
+                    .clickable(onClick = {})
+                    .padding(16.dp),
+            ) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.settings_language),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = n13.text1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = N13Icons.X,
+                            contentDescription = stringResource(R.string.action_cancel),
+                            tint = n13.text2,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clickable(onClick = onDismiss)
+                                .padding(5.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = N13Shapes.small,
+                        placeholder = { Text(stringResource(R.string.settings_language)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = N13Icons.Search,
+                                contentDescription = null,
+                                tint = n13.text3,
+                            )
+                        },
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = n13.secondary,
+                            unfocusedContainerColor = n13.secondary,
+                            focusedIndicatorColor = n13.accent,
+                            unfocusedIndicatorColor = n13.borderStrong,
+                            focusedTextColor = n13.text1,
+                            unfocusedTextColor = n13.text1,
+                            cursorColor = n13.accent,
+                        ),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (languages.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.downloads_nothing_matches_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = n13.text3,
+                            modifier = Modifier.padding(vertical = 20.dp),
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 440.dp),
+                        ) {
+                            items(languages, key = { it.storageValue }) { language ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelect(language) }
+                                        .testTag("language_${language.storageValue}")
+                                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = language.nativeName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = n13.text1,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = language.englishName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = n13.text3,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (language == selected) {
+                                        Icon(
+                                            imageVector = N13Icons.Check,
+                                            contentDescription = null,
+                                            tint = n13.accent,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -798,6 +1144,12 @@ private fun AccentRow(current: Long, onChange: (Long) -> Unit) {
         )
         Spacer(Modifier.height(10.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            N13Chip(
+                label = stringResource(R.string.settings_theme),
+                selected = current == 0L,
+                onClick = { onChange(0L) },
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
             N13AccentSwatches.forEach { swatch ->
                 val argb = swatch.toArgb().toLong() and 0xFFFFFFFFL
                 val selected = argb == current

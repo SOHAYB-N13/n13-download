@@ -7,11 +7,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.sohayb.n13download.domain.download.DownloadManager
 import com.sohayb.n13download.domain.model.AppLanguage
+import com.sohayb.n13download.domain.model.AppTheme
 import com.sohayb.n13download.domain.model.ConnectionMode
 import com.sohayb.n13download.domain.model.DestinationKind
 import com.sohayb.n13download.domain.model.DownloadSettings
 import com.sohayb.n13download.domain.model.DuplicatePolicy
-import com.sohayb.n13download.domain.model.ThemeMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -96,7 +96,15 @@ class SettingsViewModel(
      */
     fun markNotificationPermissionAsked() = update { it.copy(notificationPermissionAsked = true) }
 
-    fun setThemeMode(mode: ThemeMode) = update { it.copy(themeMode = mode) }
+    /**
+     * Selects one of the eight Windows palettes (or System).
+     *
+     * The palette owns its accent, matching the Windows preference model
+     * (`ui/frontend/js/core/prefs.js`). A user can still pick an explicit accent
+     * swatch afterwards; selecting another theme resets to that palette's own
+     * accent.
+     */
+    fun setTheme(theme: AppTheme) = update { it.copy(theme = theme, accentColor = 0L) }
 
     fun setAccentColor(argb: Long) = update { it.copy(accentColor = argb) }
 

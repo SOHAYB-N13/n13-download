@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sohayb.n13download.domain.model.DownloadSettings
 import com.sohayb.n13download.ui.navigation.N13Destination
@@ -109,9 +112,12 @@ fun N13App(
     }
 
     N13Theme(
-        themeMode = settings.themeMode,
-        accentOverride = Color(settings.accentColor.toInt()),
+        theme = settings.theme,
+        accentOverride = settings.accentColor
+            .takeIf { it != 0L }
+            ?.let { Color(it.toInt()) },
     ) {
+        N13SystemBars()
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = LocalN13Colors.current.background,
@@ -160,3 +166,32 @@ fun N13App(
 
 /** Short enough to feel immediate, long enough for the list to show the download. */
 private const val PROMPT_DELAY_MILLIS = 700L
+
+/**
+ * Keeps the transparent system bars readable on both dark and light palettes.
+ *
+ * `enableEdgeToEdge` can only choose one icon polarity at startup; the selected
+ * theme can be light while the system is dark (or the reverse), so the
+ * appearance is updated from the actual palette.
+ */
+@Composable
+private fun N13SystemBars() {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val colors = LocalN13Colors.current
+    SideEffect {
+        val activity = context.findActivity() ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(activity.window, view)
+        controller.isAppearanceLightStatusBars = !colors.isDark
+        controller.isAppearanceLightNavigationBars = !colors.isDark
+    }
+}
+
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var current: android.content.Context? = this
+    while (current is android.content.ContextWrapper) {
+        if (current is android.app.Activity) return current
+        current = current.baseContext
+    }
+    return null
+}

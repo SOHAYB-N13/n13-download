@@ -9,32 +9,25 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import com.sohayb.n13download.domain.model.ThemeMode
+import com.sohayb.n13download.domain.model.AppTheme
 
 /**
  * The N13 theme.
  *
- * Dynamic colour is deliberately not used: the product has one identity, and it
- * must look the same on every device.  Everything Material draws is mapped onto
- * the N13 tokens, and the tokens themselves are exposed through
- * [LocalN13Colors] so components can use the semantic colours Material has no
- * slot for (info, violet, and the soft state fills).
+ * Dynamic colour is deliberately not used: the product has eight curated
+ * Windows palettes and must look the same on every device. Everything Material
+ * draws is mapped onto the selected palette, and the palette is exposed through
+ * [LocalN13Colors] for the semantic colours Material has no slot for.
  */
 @Composable
 fun N13Theme(
-    themeMode: ThemeMode = ThemeMode.DARK,
+    theme: AppTheme = AppTheme.DEFAULT,
     accentOverride: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
-    val dark = when (themeMode) {
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
-        ThemeMode.SYSTEM -> systemDark
-    }
-
-    val n13Colors = remember(dark, accentOverride) {
-        val base = if (dark) N13DarkColors else N13LightColors
+    val n13Colors = remember(theme, systemDark, accentOverride) {
+        val base = paletteFor(theme, systemDark)
         if (accentOverride != null) base.withAccent(accentOverride) else base
     }
 
@@ -67,12 +60,12 @@ private fun N13Colors.toMaterialScheme() = if (isDark) {
         inversePrimary = accentHi,
 
         secondary = info,
-        onSecondary = background,
+        onSecondary = onColorFor(info),
         secondaryContainer = infoSoft,
         onSecondaryContainer = text1,
 
         tertiary = success,
-        onTertiary = background,
+        onTertiary = onColorFor(success),
         tertiaryContainer = successSoft,
         onTertiaryContainer = text1,
 
@@ -81,7 +74,7 @@ private fun N13Colors.toMaterialScheme() = if (isDark) {
 
         surface = card,
         onSurface = text1,
-        surfaceVariant = elevated,
+        surfaceVariant = secondary,
         onSurfaceVariant = text2,
         surfaceTint = accent,
 
@@ -89,20 +82,20 @@ private fun N13Colors.toMaterialScheme() = if (isDark) {
         surfaceContainerLow = secondary,
         surfaceContainer = card,
         surfaceContainerHigh = elevated,
-        surfaceContainerHighest = card,
+        surfaceContainerHighest = elevated,
 
         inverseSurface = text1,
         inverseOnSurface = background,
 
-        outline = Color(0xFF2B3747),
-        outlineVariant = Color(0xFF1E2833),
+        outline = borderStrong,
+        outlineVariant = border,
 
         error = danger,
-        onError = onAccent,
+        onError = onDanger,
         errorContainer = dangerSoft,
         onErrorContainer = text1,
 
-        scrim = Color(0xE604070B),
+        scrim = scrim,
     )
 } else {
     lightColorScheme(
@@ -113,12 +106,12 @@ private fun N13Colors.toMaterialScheme() = if (isDark) {
         inversePrimary = accentHi,
 
         secondary = info,
-        onSecondary = Color.White,
+        onSecondary = onColorFor(info),
         secondaryContainer = infoSoft,
         onSecondaryContainer = text1,
 
         tertiary = success,
-        onTertiary = Color.White,
+        onTertiary = onColorFor(success),
         tertiaryContainer = successSoft,
         onTertiaryContainer = text1,
 
@@ -127,28 +120,28 @@ private fun N13Colors.toMaterialScheme() = if (isDark) {
 
         surface = card,
         onSurface = text1,
-        surfaceVariant = background,
+        surfaceVariant = secondary,
         onSurfaceVariant = text2,
         surfaceTint = accent,
 
         surfaceContainerLowest = card,
         surfaceContainerLow = secondary,
         surfaceContainer = card,
-        surfaceContainerHigh = card,
+        surfaceContainerHigh = elevated,
         surfaceContainerHighest = background,
 
         inverseSurface = text1,
         inverseOnSurface = card,
 
-        outline = Color(0xFFC9CDD5),
-        outlineVariant = Color(0xFFD9DCE4),
+        outline = borderStrong,
+        outlineVariant = border,
 
         error = danger,
-        onError = Color.White,
+        onError = onDanger,
         errorContainer = dangerSoft,
         onErrorContainer = text1,
 
-        scrim = Color(0x4D505F78),
+        scrim = scrim,
     )
 }
 

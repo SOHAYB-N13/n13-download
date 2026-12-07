@@ -66,9 +66,9 @@ data class DownloadSettings(
     val userAgent: String = com.sohayb.n13download.core.BrowserHeaders.DEFAULT_USER_AGENT,
 
     // --- Appearance --------------------------------------------------------
-    val themeMode: ThemeMode = ThemeMode.DARK,
-    /** ARGB accent, defaulting to the N13 red. */
-    val accentColor: Long = DEFAULT_ACCENT,
+    val theme: AppTheme = AppTheme.DEFAULT,
+    /** ARGB accent override; 0 means "use the selected theme's accent". */
+    val accentColor: Long = 0L,
     /** UI language. English by default, matching the shipping behaviour. */
     val language: AppLanguage = AppLanguage.DEFAULT,
 
@@ -104,19 +104,7 @@ data class DownloadSettings(
          */
         const val DEFAULT_FOLDER = ""
 
-        /** The N13 brand red, matching `--accent` in the Windows tokens. */
+        /** The N13 brand red, kept for the accent swatches and legacy migration. */
         const val DEFAULT_ACCENT = 0xFFEF4444L
-    }
-}
-
-enum class ThemeMode(val storageValue: String) {
-    DARK("dark"),
-    LIGHT("light"),
-    SYSTEM("system"),
-    ;
-
-    companion object {
-        fun fromStorage(value: String?): ThemeMode =
-            entries.firstOrNull { it.storageValue == value } ?: DARK
     }
 }

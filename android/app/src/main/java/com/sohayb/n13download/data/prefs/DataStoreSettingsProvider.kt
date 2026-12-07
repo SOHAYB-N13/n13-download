@@ -13,11 +13,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.sohayb.n13download.core.BrowserHeaders
 import com.sohayb.n13download.domain.download.SettingsProvider
 import com.sohayb.n13download.domain.model.AppLanguage
+import com.sohayb.n13download.domain.model.AppTheme
 import com.sohayb.n13download.domain.model.ConnectionMode
 import com.sohayb.n13download.domain.model.DestinationKind
 import com.sohayb.n13download.domain.model.DownloadSettings
 import com.sohayb.n13download.domain.model.DuplicatePolicy
-import com.sohayb.n13download.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -70,7 +70,7 @@ class DataStoreSettingsProvider(context: Context) : SettingsProvider {
             prefs[Keys.NOTIFY_STARTED] = settings.notifyStarted
             prefs[Keys.NOTIFICATION_PERMISSION_ASKED] = settings.notificationPermissionAsked
             prefs[Keys.USER_AGENT] = settings.userAgent
-            prefs[Keys.THEME_MODE] = settings.themeMode.storageValue
+            prefs[Keys.THEME_MODE] = settings.theme.storageValue
             prefs[Keys.ACCENT_COLOR] = settings.accentColor
             prefs[Keys.LANGUAGE] = settings.language.storageValue
             prefs[Keys.LAST_UPDATE_CHECK_AT] = settings.lastUpdateCheckAt
@@ -135,7 +135,7 @@ class DataStoreSettingsProvider(context: Context) : SettingsProvider {
             notificationPermissionAsked = this[Keys.NOTIFICATION_PERMISSION_ASKED]
                 ?: defaults.notificationPermissionAsked,
             userAgent = this[Keys.USER_AGENT] ?: BrowserHeaders.DEFAULT_USER_AGENT,
-            themeMode = ThemeMode.fromStorage(this[Keys.THEME_MODE]),
+            theme = AppTheme.fromStorage(this[Keys.THEME_MODE]),
             accentColor = this[Keys.ACCENT_COLOR] ?: defaults.accentColor,
             language = AppLanguage.fromStorage(this[Keys.LANGUAGE]),
             lastUpdateCheckAt = this[Keys.LAST_UPDATE_CHECK_AT] ?: defaults.lastUpdateCheckAt,

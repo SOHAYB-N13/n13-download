@@ -2,7 +2,7 @@ package com.sohayb.n13download
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
@@ -99,9 +99,9 @@ class LanguageSelectorDeviceTest {
         AppLocale.seed(AppLanguage.DEFAULT)
     }
 
-    /** Both languages must be offered, with the current one marked selected. */
+    /** The picker must offer the 62 locales, with the current one selected. */
     @Test
-    fun settings_offersBothLanguages() {
+    fun settings_offersTheLanguagePicker() {
         compose.setContent {
             N13Theme {
                 SettingsScreen(manager = manager)
@@ -109,11 +109,11 @@ class LanguageSelectorDeviceTest {
         }
         compose.waitForIdle()
 
-        // The labels are the languages' own names, so they read the same in any
-        // interface language — "English" and "فارسی". They sit below the fold on
-        // a phone, so scroll them into view rather than asserting on-screen.
-        compose.onNodeWithText("English").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("فارسی").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("language_picker").performScrollTo().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("language_en-US").assertIsDisplayed()
+        compose.onNodeWithTag("language_fa-IR").assertIsDisplayed()
     }
 
     /** Choosing a language must persist it. */
@@ -126,7 +126,9 @@ class LanguageSelectorDeviceTest {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("English").performScrollTo().performClick()
+        compose.onNodeWithTag("language_picker").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("language_en-US").performClick()
         compose.waitForIdle()
 
         val stored = runBlocking { provider.current().language }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
 import com.sohayb.n13download.domain.model.AppLanguage
+import java.util.Locale
 
 /**
  * Applies the user's language to the whole app.
@@ -52,7 +53,13 @@ object AppLocale {
         val locale = current.locale
         val configuration = Configuration(base.resources.configuration).apply {
             setLocale(locale)
-            setLayoutDirection(locale)
+            // A few locale tags (notably Sorani) are not reliably classified by
+            // every ICU build; the Windows registry already knows the direction,
+            // so use it explicitly. This changes only layout direction, not the
+            // resource locale.
+            setLayoutDirection(
+                if (current.isRtl) Locale.forLanguageTag("ar") else locale,
+            )
         }
         return base.createConfigurationContext(configuration)
     }
