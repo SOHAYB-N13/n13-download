@@ -94,16 +94,34 @@ def build_direct_parts(
     num_threads: int,
     file_path: Path,
     min_part_size: int,
+    tail_fanout: int = 1,
 ) -> List[DownloadPart]:
     """Build a segmented plan that writes straight into ``file_path``.
 
-    The returned parts still describe the same byte ranges as
-    :func:`build_parts`, but every worker writes at its absolute offset in the
-    destination.  Completion is therefore known before any merge: the final
-    validation gate reads the destination itself.  Resume state records each
-    range's written prefix separately.
+    By default the returned parts describe the same byte ranges as
+    :func:`build_parts`.  ``tail_fanout`` optionally replaces only the final
+    range with contiguous smaller children.  Every worker writes at its
+    absolute offset in the destination, so completion is known before any
+    merge: the final validation gate reads the destination itself.  Resume
+    state records each range's written prefix separately.
     """
-    parts = build_parts(total_size, num_threads, file_path, min_part_size)
+    fanout = max(1, int(tail_fanout or 1))
+    base_count = num_threads
+    parts = build_parts(total_size, base_count, file_path, min_part_size)
+    if fanout > 1 and base_count >= 2 and len(parts) == base_count:
+        # Only the final coarse range is subdivided; body ranges retain their
+        # original request-amortising size.  Reconstructing from the same count
+        # and fanout yields identical boundaries on a resume remap.
+        tail = parts.pop()
+        piece_size, remainder = divmod(tail.size, fanout)
+        start = tail.start
+        for index in range(fanout):
+            length = piece_size + (1 if index < remainder else 0)
+            end = start + length - 1
+            parts.append(DownloadPart(
+                index=len(parts), start=start, end=end, path=tail.path,
+            ))
+            start = end + 1
     for part in parts:
         part.path = file_path
         part.shared = True

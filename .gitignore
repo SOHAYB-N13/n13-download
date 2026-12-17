@@ -5,7 +5,13 @@ __pycache__/
 venv/
 *.egg-info/
 dist/
-build/
+build/*
+# Reproducible Windows packaging sources are part of the release.
+!build/n13.spec
+!build/n13_entry.py
+!build/generate_version_files.py
+!build/scripts/
+!build/scripts/**
 release/
 saved_links/
 gui_queue.json

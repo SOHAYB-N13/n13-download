@@ -14,12 +14,16 @@ the architectural guarantees that a future edit could silently break:
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ISS = (ROOT / "installer" / "N13-Setup.iss").read_text(encoding="utf-8")
 SPEC = (ROOT / "build" / "n13.spec").read_text(encoding="utf-8")
 BUILD = (ROOT / "build" / "scripts" / "build_release.ps1").read_text(encoding="utf-8")
+MSI_BUILD = (ROOT / "build" / "scripts" / "build_msi.ps1").read_text(encoding="utf-8")
+WXS_PATH = ROOT / "installer" / "N13-Setup.wxs"
+WXS_TEXT = WXS_PATH.read_text(encoding="utf-8")
 
 
 def _section(name: str, text: str = ISS) -> str:
@@ -133,6 +137,16 @@ def test_pyinstaller_spec_is_a_one_dir_production_bundle():
         assert f'"{excluded}"' in SPEC, f"spec must exclude {excluded}"
 
 
+def test_bundle_excludes_local_extension_tokens_and_includes_theme_icons():
+    assert "def _extension_datas():" in SPEC
+    assert 'lowered == "token.json"' in SPEC
+    assert 'lowered.endswith(".token.json")' in SPEC
+    assert "assets/icons/themes" in SPEC
+    assert "assets\", \"icon.png" in SPEC
+    assert "Bundle contains local extension configuration" in BUILD
+    assert "_internal\\assets\\icons\\themes\\n13-crimson.ico" in BUILD
+
+
 def test_build_script_preserves_unrelated_release_assets():
     # It must not delete the whole release directory (which also holds APKs).
     assert 'Remove-BuildPath (Join-Path $Root "release")' not in BUILD
@@ -141,3 +155,77 @@ def test_build_script_preserves_unrelated_release_assets():
     # It must reject a bundle that exposes raw Python or development folders.
     assert "*.py" in BUILD
     assert "refusing to remove path outside repository root" in BUILD.lower()
+
+
+def test_msi_is_a_real_per_user_upgradeable_package_with_the_same_payload():
+    root = ET.fromstring(WXS_TEXT)
+    namespace = {"w": "http://wixtoolset.org/schemas/v4/wxs"}
+    package = root.find("w:Package", namespace)
+    assert package is not None
+    assert package.attrib["Name"] == "N13 Download Manager"
+    assert package.attrib["Manufacturer"] == "N13"
+    assert package.attrib["Version"] == "$(var.Version)"
+    assert package.attrib["Scope"] == "perUser"
+    # Same product family identity as the EXE AppId.
+    assert package.attrib["UpgradeCode"] == "{B4A7C9D2-5E1F-4A3B-9C8D-7E6F5A4B3C2D}"
+    assert root.find(".//w:MajorUpgrade", namespace) is not None
+    assert root.find(".//w:Files[@Include='..\\dist\\N13\\**']", namespace) is not None
+    assert 'ARPPRODUCTICON' in WXS_TEXT
+    assert 'SourceFile="..\\assets\\icon.ico"' in WXS_TEXT
+    assert "\\_internal" not in WXS_TEXT  # whole validated one-dir payload
+
+
+def test_msi_registers_protocol_metadata_and_native_hosts_for_uninstall():
+    assert 'Key="Software\\Classes\\dldm"' in WXS_TEXT
+    assert 'Value="&quot;[INSTALLFOLDER]N13.exe&quot; &quot;%1&quot;"' in WXS_TEXT
+    assert 'URL:N13 Download Manager Protocol' in WXS_TEXT
+    assert 'Software\\Google\\Chrome\\NativeMessagingHosts\\com.n13.download_manager' in WXS_TEXT
+    assert 'Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.n13.download_manager' in WXS_TEXT
+    assert WXS_TEXT.count("ForceDeleteOnUninstall=\"yes\"") >= 4
+
+
+def test_msi_removes_runtime_generated_extensions_but_not_user_data():
+    assert 'xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"' in WXS_TEXT
+    assert 'Id="GENERATED_EXTENSION_DIR"' in WXS_TEXT
+    assert 'Name="GeneratedExtensionDir" Type="string"' in WXS_TEXT
+    assert 'Value="[INSTALLFOLDER]_internal\\chrome_extension"' in WXS_TEXT
+    assert 'Id="LEGACY_GENERATED_EXTENSION_DIR"' in WXS_TEXT
+    assert 'Name="LegacyGeneratedExtensionDir" Type="string"' in WXS_TEXT
+    assert 'Value="[INSTALLFOLDER]chrome_extension"' in WXS_TEXT
+    assert 'Name="GeneratedExtensionDir" Type="raw"' in WXS_TEXT
+    assert WXS_TEXT.count('util:RemoveFolderEx On="uninstall"') == 2
+    assert '<Directory Id="InternalFolder" Name="_internal" />' in WXS_TEXT
+    assert WXS_TEXT.index('Id="RemoveInternalFolder"') < WXS_TEXT.index(
+        'Id="RemoveInstallFolder"'
+    )
+    assert "WixToolset.Util.wixext" in MSI_BUILD
+    assert "[LOCALAPPDATA]" not in WXS_TEXT.upper()
+
+
+def test_msi_source_only_mentions_data_location_for_preservation_not_deletion():
+    assert "%LOCALAPPDATA%\\N13" not in WXS_TEXT
+    assert "user-data locations" in WXS_TEXT
+    assert "Do not" not in WXS_TEXT  # no lost broad recursive removal directive
+
+
+def test_msi_and_exe_channels_are_mutually_exclusive():
+    assert "DownloadManagerInstalled" in WXS_TEXT
+    assert 'Value="MSI"' in WXS_TEXT
+    assert "INNO_HKCU_INSTALL" in WXS_TEXT and "INNO_HKLM_INSTALL" in WXS_TEXT
+    assert "NOT INNO_HKCU_INSTALL AND NOT INNO_HKLM_INSTALL" in WXS_TEXT
+    assert "DownloadManagerInstalled" in ISS
+    assert "CompareText(InstallChannel, 'MSI') = 0" in ISS
+    assert "Result := False" in ISS
+
+
+def test_release_build_compiles_msi_after_the_validated_exe_and_hashes_it():
+    assert "build_msi.ps1" in BUILD
+    assert "N13-Download-Manager-Setup.msi" in BUILD
+    assert "N13-Download-Manager-Setup.msi.sha256.txt" in BUILD
+    assert "SHA256SUMS.txt" in BUILD
+    assert "Wix.exe" not in MSI_BUILD  # correct tool executable capitalization
+    assert '"wix.exe"' in MSI_BUILD or 'wix.exe' in MSI_BUILD
+    assert "N13-Download-Manager-Setup.msi" in MSI_BUILD
+    assert "Get-FileHash" in MSI_BUILD
+    assert "D0-CF-11-E0-A1-B1-1A-E1" in MSI_BUILD
+    assert "-sice ICE38 -sice ICE64 -sice ICE91" in MSI_BUILD

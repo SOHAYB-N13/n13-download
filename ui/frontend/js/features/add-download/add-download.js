@@ -70,7 +70,7 @@ const AddDownload = {
           <div class="field">
             <label class="field-label">${L("dlg.category", "Category")}</label>
             <div class="nd-cats" id="ndCats">
-              ${categories.map((c, i) => `<button class="cat-chip${i === 0 ? " active" : ""}" data-cat="${c}">${L("category." + c, c)}</button>`).join("")}
+              ${categories.map((c) => `<button class="cat-chip${c === "Other" ? " active" : ""}" data-cat="${c}">${Utils.categoryLabel(c)}</button>`).join("")}
             </div>
           </div>
           ${projects.length ? `
@@ -155,7 +155,8 @@ const AddDownload = {
 
       const model = {
         valid: false, normalized: "", nameTouched: false, dirTouched: false,
-        category: "General", baseDir, probing: 0, validating: 0,
+        category: "Other", baseDir, probing: 0, validating: 0,
+        size: 0, contentType: "",
         projectId: initialProject ? initialProject.id : "",
         schedule: { ok: true, error: "", start: "", end: "" },
       };
@@ -191,10 +192,10 @@ const AddDownload = {
         const cat = model.category;
         // Paint the local rule first (identical to the backend's automatic
         // routing) so the field is never blank and a submit can never race an
-        // empty value.
-        el.dir.value = cat === "General"
-          ? model.baseDir
-          : model.baseDir.replace(/[\\/]+$/, "") + "\\" + cat;
+        // empty value.  Every current category, including Other, has a folder.
+        el.dir.value = cat
+          ? model.baseDir.replace(/[\\/]+$/, "") + "\\" + cat
+          : model.baseDir;
         let res = null;
         try { res = await API.resolveDestination(model.baseDir, cat); } catch { /* keep the local value */ }
         if (ticket !== dirTicket || model.dirTouched) return;
@@ -228,6 +229,8 @@ const AddDownload = {
         el.probing.hidden = true;
         if (res && res.ok) {
           const fname = res.filename || Utils.fileName({ url: v.normalized });
+          model.size = Number(res.size) || 0;
+          model.contentType = res.content_type || "";
           el.detect.hidden = false;
           el.detectName.textContent = fname;
           el.detectMeta.textContent =
@@ -236,7 +239,9 @@ const AddDownload = {
           el.detectIco.innerHTML = Utils.fileIcon(fname, 20);
           el.resume.hidden = !res.range;
           if (!model.nameTouched) el.name.value = fname;
-          applyCategory(Utils.categoryFor(fname));
+          // The backend probe classifies with filename AND MIME type when it
+          // has one; the extension fallback covers older hosts.
+          applyCategory(res.category || Utils.categoryFor(fname));
         } else {
           el.detect.hidden = false;
           el.detectName.textContent = Utils.fileName({ url: v.normalized });
@@ -364,7 +369,8 @@ const AddDownload = {
         try {
           const id = await this.resolveConflict(
             app, url, dir, name, el.checksum.value.trim(), el.autostart.checked,
-            model.category, model.projectId, schedule, el.shutdown.checked);
+            model.category, model.projectId, schedule, el.shutdown.checked,
+            model.size, model.contentType);
           if (id) {
             app.state.highlightId = id;
             dlg.close();
@@ -439,13 +445,13 @@ const AddDownload = {
     return { ok: true, error: "", start: startTime, end: endTime };
   },
 
-  async resolveConflict(app, url, directory, name, checksum, autostart, category, projectId, schedule = {}, shutdownWhenDone = false) {
+  async resolveConflict(app, url, directory, name, checksum, autostart, category, projectId, schedule = {}, shutdownWhenDone = false, size = 0, contentType = "") {
     const policy = (app.state.settings && app.state.settings.duplicate_policy) || "ask";
     // One place that knows the positional shape of `add_download`, so adding a
     // parameter to the bridge never means editing seven call sites again.
     const add = (allowDuplicate = false, conflict = "") =>
       API.addDownload(url, directory, name, checksum, autostart, category,
-        allowDuplicate, conflict, 0, "", projectId || "",
+        allowDuplicate, conflict, Math.max(0, Math.round(size || 0)), contentType || "", projectId || "",
         schedule.start || "", schedule.end || "", !!shutdownWhenDone);
     let conflict = null;
     try { conflict = await API.checkDuplicate(url, directory, name); } catch (e) {}

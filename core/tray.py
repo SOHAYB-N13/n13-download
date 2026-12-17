@@ -75,6 +75,7 @@ class SystemTray:
         self._cmd_map: dict = {}
         self._labels: dict[str, str] = {}
         self._menu_items = []
+        self._theme = "crimson"
 
     # ------------------------------------------------------------------ #
     # Public API
@@ -110,8 +111,29 @@ class SystemTray:
             (self._labels.get("tray.exit", "Exit"), "exit"),
         ]
 
+    def set_theme(self, theme: str) -> None:
+        """Swap the tray icon to the generated variant for *theme*.
+
+        Safe to call before the tray thread has created its hidden window: the
+        requested theme is remembered and picked up by ``_run``.
+        """
+        try:
+            from core.app_icons import normalize_theme
+            self._theme = normalize_theme(theme)
+        except Exception:
+            self._theme = "crimson"
+        if not self._hwnd:
+            return
+        try:
+            icon = self._load_tray_icon(self._theme)
+            nid = (self._hwnd, self._icon_id, _NIF_ICON, 0, icon, self._tooltip)
+            win32gui.Shell_NotifyIcon(_NIM_MODIFY, nid)
+            self._tray_icon = icon
+        except Exception:
+            pass
+
     def set_tooltip(self, text: str) -> None:
-        """Throttled tooltip update — never more than once per interval."""
+        """Throttled tooltip update - never more than once per interval."""
         now = time.monotonic()
         if now - self._last_tip_at < _MIN_TOOLTIP_INTERVAL:
             return
@@ -159,7 +181,7 @@ class SystemTray:
         self._hwnd = win32gui.CreateWindow(
             _CLASS_NAME, "N13Tray", win32con.WS_OVERLAPPED, 0, 0, 0, 0, 0, 0, hinst, None
         )
-        icon = self._load_tray_icon()
+        icon = self._load_tray_icon(self._theme)
         nid = (
             self._hwnd, self._icon_id,
             _NIF_MESSAGE | _NIF_ICON | _NIF_TIP,
@@ -170,12 +192,19 @@ class SystemTray:
         win32gui.PumpMessages()
 
     @staticmethod
-    def _load_tray_icon():
-        """Load the N13 icon for the system tray (falls back to the generic one)."""
+    def _load_tray_icon(theme: str = "crimson"):
+        """Load the active theme's N13 icon (falling back to the default one)."""
         try:
-            base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
-            ico = base / "assets" / "icon.ico"
-            if ico.exists():
+            ico = None
+            try:
+                from core.app_icons import theme_icon_path
+                ico = theme_icon_path(theme)
+            except Exception:
+                ico = None
+            if ico is None or not Path(ico).is_file():
+                base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+                ico = base / "assets" / "icon.ico"
+            if ico is not None and Path(ico).is_file():
                 return win32gui.LoadImage(
                     0, str(ico), win32con.IMAGE_ICON, 32, 32, win32con.LR_LOADFROMFILE
                 )

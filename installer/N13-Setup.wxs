@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  N13 Download Manager - per-user x64 Windows Installer package.
+
+  The EXE installer remains the default per-user/per-machine Inno Setup
+  package. This MSI is an alternative per-user installation channel; both use
+  the same payload, publisher, version, protocol and user-data locations.
+  The two channels are mutually exclusive so their uninstall registrations
+  and protocol ownership cannot conflict.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package
+      Name="N13 Download Manager"
+      Manufacturer="N13"
+      Version="$(var.Version)"
+      UpgradeCode="{B4A7C9D2-5E1F-4A3B-9C8D-7E6F5A4B3C2D}"
+      Language="1033"
+      Scope="perUser"
+      Compressed="yes"
+      InstallerVersion="500">
+
+    <SummaryInformation
+        Description="N13 Download Manager Setup"
+        Manufacturer="N13" />
+
+    <Icon Id="N13Icon.ico" SourceFile="..\assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="N13Icon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/SOHAYB-N13/n13-download" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/SOHAYB-N13/n13-download" />
+    <!-- The running app may regenerate a browser extension copy inside the
+         application directory.  These install-time registry values let
+         AppSearch resolve the two exact paths before the early uninstall
+         util:RemoveFolderEx action runs (matching the EXE uninstaller). -->
+    <Property Id="GENERATED_EXTENSION_DIR">
+      <RegistrySearch Id="GeneratedExtensionDirSearch" Root="HKCU"
+          Key="Software\N13\DownloadManagerInstalled"
+          Name="GeneratedExtensionDir" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="LEGACY_GENERATED_EXTENSION_DIR">
+      <RegistrySearch Id="LegacyGeneratedExtensionDirSearch" Root="HKCU"
+          Key="Software\N13\DownloadManagerInstalled"
+          Name="LegacyGeneratedExtensionDir" Type="raw" Bitness="always64" />
+    </Property>
+
+    <!-- The EXE is an Inno channel, not an MSI family. Detect its real
+         uninstall registration so the two installer formats cannot both own
+         the same application/protocol registration. -->
+    <Property Id="INNO_HKCU_INSTALL">
+      <RegistrySearch Id="InnoUserUninstall" Root="HKCU"
+          Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{B4A7C9D2-5E1F-4A3B-9C8D-7E6F5A4B3C2D}_is1"
+          Name="DisplayName" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="INNO_HKLM_INSTALL">
+      <RegistrySearch Id="InnoMachineUninstall" Root="HKLM"
+          Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\{B4A7C9D2-5E1F-4A3B-9C8D-7E6F5A4B3C2D}_is1"
+          Name="DisplayName" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch
+        Condition="NOT INNO_HKCU_INSTALL AND NOT INNO_HKLM_INSTALL"
+        Message="N13 Download Manager was installed with the EXE setup. Uninstall that copy from Installed Apps, then run the MSI again. Only one installer format may be installed at a time." />
+
+    <!-- The first MSI release has no earlier MSI to migrate. Future MSI
+         releases upgrade this product family and preserve user data. -->
+    <MajorUpgrade
+        Schedule="afterInstallInitialize"
+        DowngradeErrorMessage="A newer version of N13 Download Manager is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="N13 Download Manager">
+          <Directory Id="InternalFolder" Name="_internal" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="N13 Download Manager" Level="1">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="InstallIdentity" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="ProtocolRegistration" />
+      <ComponentRef Id="ChromeNativeHost" />
+      <ComponentRef Id="EdgeNativeHost" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <!-- Harvest the identical production PyInstaller directory payload. -->
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Files Include="..\dist\N13\**" />
+    </ComponentGroup>
+
+    <!-- Registry key path is intentional for a per-user component. It also
+         tells the EXE setup that this copy is owned by the MSI channel. -->
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="InstallIdentity" Guid="*">
+        <RegistryKey Root="HKCU" Key="Software\N13\DownloadManagerInstalled"
+            ForceCreateOnInstall="yes" ForceDeleteOnUninstall="yes">
+          <RegistryValue Name="InstallChannel" Type="string" Value="MSI"
+              KeyPath="yes" />
+          <RegistryValue Name="Version" Type="string" Value="$(var.Version)" />
+          <RegistryValue Name="GeneratedExtensionDir" Type="string"
+              Value="[INSTALLFOLDER]_internal\chrome_extension" />
+          <RegistryValue Name="LegacyGeneratedExtensionDir" Type="string"
+              Value="[INSTALLFOLDER]chrome_extension" />
+        </RegistryKey>
+        <util:RemoveFolderEx On="uninstall" Property="GENERATED_EXTENSION_DIR" />
+        <util:RemoveFolderEx On="uninstall" Property="LEGACY_GENERATED_EXTENSION_DIR" />
+        <RemoveFolder Id="RemoveInternalFolder" Directory="InternalFolder"
+            On="uninstall" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER"
+            On="uninstall" />
+      </Component>
+
+      <!-- Equivalent to the EXE's HKCU dldm:// registration. -->
+      <Component Id="ProtocolRegistration" Guid="*">
+        <RegistryKey Root="HKCU" Key="Software\Classes\dldm"
+            ForceCreateOnInstall="yes" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="URL:N13 Download Manager Protocol"
+              KeyPath="yes" />
+          <RegistryValue Name="URL Protocol" Type="string" Value="" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string"
+                Value="&quot;[INSTALLFOLDER]N13.exe&quot;,0" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string"
+                Value="&quot;[INSTALLFOLDER]N13.exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+      </Component>
+
+      <!-- Native-messaging manifests are produced at runtime by the app.
+           Registering the same user-level locations here makes ownership
+           explicit and lets a normal MSI uninstall remove them cleanly. -->
+      <Component Id="ChromeNativeHost" Guid="*">
+        <RegistryKey Root="HKCU"
+            Key="Software\Google\Chrome\NativeMessagingHosts\com.n13.download_manager"
+            ForceCreateOnInstall="yes" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string"
+              Value="[LocalAppDataFolder]N13\native_host\com.n13.download_manager.json"
+              KeyPath="yes" />
+        </RegistryKey>
+      </Component>
+      <Component Id="EdgeNativeHost" Guid="*">
+        <RegistryKey Root="HKCU"
+            Key="Software\Microsoft\Edge\NativeMessagingHosts\com.n13.download_manager"
+            ForceCreateOnInstall="yes" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string"
+              Value="[LocalAppDataFolder]N13\native_host\com.n13.download_manager.json"
+              KeyPath="yes" />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="StartMenuLink"
+            Name="N13 Download Manager"
+            Description="N13 Download Manager"
+            Target="[INSTALLFOLDER]N13.exe"
+            WorkingDirectory="INSTALLFOLDER"
+            Icon="N13Icon.ico" />
+        <RegistryValue Root="HKCU" Key="Software\N13\DownloadManagerComponents"
+            Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveProgramMenuEntry" Directory="ProgramMenuFolder"
+            On="uninstall" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

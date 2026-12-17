@@ -57,7 +57,7 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   padding: 2px 8px 20px;
   user-select: none;
 }
@@ -65,25 +65,44 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
   width: 38px;
   height: 38px;
   flex: none;
-  object-fit: cover;
-  border-radius: 11px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  display: block;
+  overflow: visible;
 }
 .brand-text {
   display: flex;
-  flex-direction: column;
-  line-height: 1.2;
+  align-items: center;
+  min-width: 0;
+  line-height: 1.15;
   white-space: nowrap;
   transition: opacity var(--dur-2);
 }
-.brand-text strong { font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
-.brand-text span { font-size: 11.5px; color: var(--text-3); }
+.brand-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--text-1);
+}
 
 .nav {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  /* The category destinations make the expanded list taller than the minimum
+     window height at 680px.  Scroll the nav itself instead of clipping the
+     last destinations; the brand and speed footer stay fixed. */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
+.nav::-webkit-scrollbar { width: 5px; }
+.nav::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--r-pill); }
+.nav::-webkit-scrollbar-track { background: transparent; }
 
 .nav-indicator {
   position: absolute;
@@ -188,11 +207,34 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
   transition: visibility 0s linear var(--dur-3);
 }
 .nav-children .nav-item {
-  height: 38px;
+  height: 36px;
   padding-inline-start: 34px;
   font-size: 13px;
 }
 .nav-children .nav-item .ico { width: 17px; height: 17px; }
+
+/* History / Batch / Queue / Dashboard are separate destinations outside the
+   expanded Downloads category group. */
+.nav-group.nav-plain {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+/* Category counts are quieter than the primary queue badge so seven numbers
+   do not look like a wall of alerts. */
+.nav-badge.cat-badge {
+  min-width: 19px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--bg-active);
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 650;
+}
+.nav-badge.cat-badge#navBadge {
+  background: var(--accent);
+  color: var(--on-accent);
+}
 
 .sidebar-foot .nav-settings { flex: none; margin-bottom: 8px; }
 
@@ -204,7 +246,6 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
 }
 
 .side-speed {
-  --speed-graph: var(--text-3);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -213,56 +254,151 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
   padding: 11px 12px 10px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: linear-gradient(160deg, color-mix(in srgb, var(--bg-card) 88%, transparent), color-mix(in srgb, var(--bg-secondary) 72%, transparent));
+  background:
+    radial-gradient(120% 130% at 100% 0%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 58%),
+    linear-gradient(160deg, color-mix(in srgb, var(--bg-card) 88%, transparent), color-mix(in srgb, var(--bg-secondary) 72%, transparent));
   white-space: nowrap;
   overflow: hidden;
   cursor: pointer;
   transition: border-color var(--dur-2), background var(--dur-2), box-shadow var(--dur-2);
 }
 .side-speed:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
-.side-speed:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.side-speed:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .side-speed-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
   min-width: 0;
 }
-.side-speed-live {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-3);
-  transition: background var(--dur-2), box-shadow var(--dur-2);
+.side-speed-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  line-height: 1.1;
 }
-.side-speed-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.15; }
+.side-speed-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.side-speed-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-3);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
 .side-speed-val {
-  font-size: 18px;
-  font-weight: 680;
-  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 24px;
+  font-weight: 720;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
 }
-.side-speed-lbl { font-size: 10.5px; color: var(--text-3); letter-spacing: 0.02em; }
 .side-speed-state {
-  margin-inline-start: auto;
   flex: none;
-  padding: 2px 7px;
-  border-radius: var(--r-pill);
-  background: var(--bg-active);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--text-3);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  font-size: 8.5px;
+  font-weight: 720;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  transition: color var(--dur-2), background var(--dur-2);
+  transition: color var(--dur-2);
 }
-.side-speed-spark {
+.side-speed-state::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+/* Speed flow: an abstract data stream drawn by the canvas component from the
+   real live speed.  The wrapper supplies the glass frame, theme-aware wash and
+   a CSS fallback so the card still looks composed before JS paints. */
+.speed-flow {
+  --speed-ratio: 0;
+  --flow-energy: 0;
+  position: relative;
+  width: 100%;
+  height: 64px;
+  flex: none;
+  border-radius: 10px;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 78%, transparent);
+  background:
+    radial-gradient(120% 150% at 8% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 56%),
+    radial-gradient(110% 130% at 92% 100%, color-mix(in srgb, var(--accent-hi) 10%, transparent), transparent 58%),
+    linear-gradient(155deg, color-mix(in srgb, var(--bg-app) 72%, var(--bg-card)), color-mix(in srgb, var(--bg-app) 88%, black));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text-1) 8%, transparent),
+    inset 0 -10px 20px color-mix(in srgb, var(--bg-app) 50%, transparent);
+  transition: border-color var(--dur-2), opacity var(--dur-2);
+}
+.speed-flow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--text-1) 7%, transparent),
+    transparent 38%,
+    color-mix(in srgb, var(--bg-app) 12%, transparent)
+  );
+}
+.speed-flow-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   display: block;
   width: 100%;
-  height: 30px;
-  flex: none;
-  color: var(--speed-graph);
+  height: 100%;
+}
+.speed-flow-fallback {
+  position: absolute;
+  inset: -22% -12%;
+  z-index: 0;
+  background:
+    radial-gradient(52% 56% at 22% 64%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 70%),
+    radial-gradient(46% 50% at 62% 38%, color-mix(in srgb, var(--accent-hi) 28%, transparent), transparent 72%),
+    radial-gradient(40% 44% at 84% 68%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 72%);
+  filter: blur(6px);
+  opacity: calc(0.32 + var(--flow-energy) * 0.5);
+  transition: opacity var(--dur-3);
+}
+.speed-flow[data-state="idle"] { border-color: color-mix(in srgb, var(--border) 84%, transparent); }
+.speed-flow[data-state="idle"] .speed-flow-fallback { opacity: 0.28; }
+.speed-flow[data-state="live"] { border-color: color-mix(in srgb, var(--accent) 24%, var(--border)); }
+.speed-flow[data-state="paused"] {
+  border-color: color-mix(in srgb, var(--warning) 32%, var(--border));
+  background:
+    radial-gradient(120% 150% at 8% 0%, color-mix(in srgb, var(--warning) 13%, transparent), transparent 56%),
+    linear-gradient(155deg, color-mix(in srgb, var(--bg-app) 72%, var(--bg-card)), color-mix(in srgb, var(--bg-app) 88%, black));
+}
+.speed-flow[data-state="paused"] .speed-flow-fallback {
+  background:
+    radial-gradient(52% 56% at 24% 64%, color-mix(in srgb, var(--warning) 30%, transparent), transparent 70%),
+    radial-gradient(46% 50% at 64% 38%, color-mix(in srgb, var(--warning) 22%, transparent), transparent 72%);
+  opacity: 0.46;
+}
+@media (prefers-reduced-motion: reduce) {
+  .speed-flow, .speed-flow-fallback { transition: none; }
 }
 .side-speed-meta {
   display: flex;
@@ -285,23 +421,12 @@ html:not([dir="rtl"]) .app-main { direction: ltr; }
 .side-speed-limit[hidden] { display: none; }
 .side-speed-compact { display: none; }
 
-/* Active transfer: the monitor is unmistakably live, without heavy motion. */
-.side-speed[data-state="live"] { --speed-graph: var(--accent); border-color: color-mix(in srgb, var(--accent) 26%, var(--border)); }
-.side-speed[data-state="live"] .side-speed-live {
-  background: var(--success);
-  box-shadow: 0 0 0 0 var(--success-soft);
-  animation: pulse 2.2s infinite;
-}
-.side-speed[data-state="live"] .side-speed-state { color: var(--success); background: var(--success-soft); }
-
-/* Paused gate: the queue is intentionally held, not silently idle. */
-.side-speed[data-state="paused"] { --speed-graph: var(--warning); }
-.side-speed[data-state="paused"] .side-speed-live { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-soft); }
-.side-speed[data-state="paused"] .side-speed-state { color: var(--warning); background: var(--warning-soft); }
-
-/* Idle: no live animation and a neutral graph. */
-.side-speed[data-state="idle"] .side-speed-live { background: var(--text-3); box-shadow: none; }
-.side-speed[data-state="idle"] .side-speed-state { color: var(--text-3); background: var(--bg-active); }
+/* State is carried by the flow palette, the state word and a quiet border tint. */
+.side-speed[data-state="live"] { border-color: color-mix(in srgb, var(--accent) 24%, var(--border)); }
+.side-speed[data-state="live"] .side-speed-state { color: var(--accent-text); }
+.side-speed[data-state="paused"] { border-color: color-mix(in srgb, var(--warning) 24%, var(--border)); }
+.side-speed[data-state="paused"] .side-speed-state { color: var(--warning); }
+.side-speed[data-state="idle"] .side-speed-state { color: var(--text-3); }
 
 /* Collapsed */
 body.sidebar-collapsed #sidebar { width: var(--sidebar-w-min); }
@@ -333,29 +458,56 @@ body.sidebar-collapsed .nav-badge {
   font-size: 9.5px;
   padding: 0 4px;
 }
+body.sidebar-collapsed .nav-badge.cat-badge { display: none; }
+body.sidebar-collapsed .nav-plain { padding-top: 4px; }
 body.sidebar-collapsed .side-speed {
   align-items: center;
   gap: 5px;
   padding: 8px 6px 7px;
+  overflow: visible;
 }
-body.sidebar-collapsed .side-speed-head { justify-content: center; gap: 4px; }
-body.sidebar-collapsed .side-speed-main,
-body.sidebar-collapsed .side-speed-state,
+body.sidebar-collapsed .side-speed-head,
 body.sidebar-collapsed .side-speed-meta { display: none; }
-body.sidebar-collapsed .side-speed-live { width: 6px; height: 6px; }
-body.sidebar-collapsed .side-speed-spark { height: 22px; }
+body.sidebar-collapsed .side-speed .speed-flow {
+  width: 40px;
+  height: 42px;
+  border-radius: 8px;
+}
 body.sidebar-collapsed .side-speed-compact {
   display: block;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text-2);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+.side-speed[data-state="live"] .side-speed-compact { color: var(--accent-text); }
+.side-speed[data-state="paused"] .side-speed-compact { color: var(--warning); }
 body.sidebar-collapsed .nav-indicator { left: 4px; }
+
+/* Compact navigation at the minimum supported window height (680px) so all
+   seven categories plus the separate destinations remain reachable without
+   hiding the footer controls. */
+@media (max-height: 760px) {
+  #sidebar { padding-top: 10px; padding-bottom: 6px; }
+  .brand { padding-bottom: 10px; }
+  .brand-mark { width: 34px; height: 34px; }
+  body:not(.sidebar-collapsed) .nav { gap: 2px; }
+  body:not(.sidebar-collapsed) .nav-group { gap: 2px; }
+  body:not(.sidebar-collapsed) .nav-item { height: 34px; }
+  body:not(.sidebar-collapsed) .nav-children .nav-item { height: 26px; font-size: 12.5px; }
+  body:not(.sidebar-collapsed) .nav-children-inner { gap: 1px; padding-block: 1px; }
+  body:not(.sidebar-collapsed) .nav-group + .nav-group { margin-top: 2px; }
+  body:not(.sidebar-collapsed) .nav-group.nav-plain { padding-top: 2px; }
+  body:not(.sidebar-collapsed) .sidebar-foot .nav-settings { height: 34px; margin-bottom: 2px; }
+  body:not(.sidebar-collapsed) .side-speed { padding: 6px 9px 5px; gap: 4px; margin-bottom: 2px; }
+  body:not(.sidebar-collapsed) .side-speed-val { font-size: 17px; }
+  body:not(.sidebar-collapsed) .side-speed .speed-flow { height: 40px; }
+  body:not(.sidebar-collapsed) .side-speed-meta { display: none; }
+}
 
 /* ── 7. Titlebar ───────────────────────────────────────────────────────── */
 
@@ -392,7 +544,7 @@ body.sidebar-collapsed .nav-indicator { left: 4px; }
 }
 .tb-search:focus-within {
   width: 380px;
-  border-color: var(--accent-ring);
+  border-color: var(--accent-text);
   box-shadow: 0 0 0 3px var(--accent-soft);
   background: var(--bg-card);
   color: var(--text-1);

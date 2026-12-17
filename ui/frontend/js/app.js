@@ -245,7 +245,7 @@ const App = {
   _bindNavigation() { Nav.bind(this); },
   toggleSidebar() { Nav.toggleSidebar(this); },
   _applySidebar() { Nav.applySidebar(this); },
-  navigate(page) { Nav.navigate(this, page); },
+  navigate(page, options) { Nav.navigate(this, page, options); },
   _moveNavIndicator() { Nav.moveNavIndicator(this); },
   _renderPageChrome() { Nav.renderPageChrome(this); },
 
@@ -818,7 +818,7 @@ const App = {
           <span class="h-name-t" title="${Utils.escapeHtml(h.name || "")}">${Utils.escapeHtml(h.name || "")}</span>
         </td>
         <td class="h-size">${Utils.escapeHtml(sizeTxt)}${meta}</td>
-        <td class="h-cat"><span class="cat-pill">${Utils.escapeHtml(I18N.t("category." + (h.category || "General"), h.category || "General"))}</span></td>
+        <td class="h-cat"><span class="cat-pill">${Utils.escapeHtml(Utils.categoryLabel(h.category || "General"))}</span></td>
         <td><span class="badge badge-${stCls}"><i class="badge-dot"></i>${Utils.statusLabel(h.status || "Failed")}</span></td>
         <td class="h-dir">
           <span class="h-dir-t" title="${Utils.escapeHtml(dir)}">${Utils.escapeHtml(folder)}</span>
@@ -875,7 +875,7 @@ const App = {
       [I18N.t("analytics.time", "Time"), fmtDur(a.total_duration)],
     ];
     const catList = Object.entries(a.by_category || {}).slice(0, 8)
-      .map(([k, v]) => `<span class="an-pill">${Utils.escapeHtml(I18N.t("category." + k, k))} ${v}</span>`).join("");
+      .map(([k, v]) => `<span class="an-pill">${Utils.escapeHtml(Utils.categoryLabel(k))} ${v}</span>`).join("");
     const typeList = Object.entries(a.by_type || {}).slice(0, 8)
       .map(([k, v]) => `<span class="an-pill">.${Utils.escapeHtml(k)} ${v}</span>`).join("");
     const mode = a.by_mode || {};

@@ -595,7 +595,7 @@ const Queue = {
       ${row(I18N.t("queue.kv_speed", "Speed"), Utils.formatSpeed(t.speed_bps))}
       ${row(I18N.t("queue.kv_avg", "Average speed"), t.average_speed > 0 ? Utils.formatSpeed(t.average_speed) : dash)}
       ${row(I18N.t("queue.kv_eta", "Time left"), t.eta_seconds != null ? Utils.formatETA(t.eta_seconds) : dash)}
-      ${row(I18N.t("queue.kv_category", "Category"), t.category || "General")}
+      ${row(I18N.t("queue.kv_category", "Category"), Utils.categoryLabel(t.category || "General"))}
       ${row(I18N.t("queue.kv_host", "Host"), Utils.hostOf(t.url))}
       ${row(I18N.t("queue.kv_server", "Server"), t.server || dash)}
       ${row(I18N.t("queue.kv_dir", "Save to"), t.directory || dash)}

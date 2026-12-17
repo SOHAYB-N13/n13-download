@@ -125,7 +125,7 @@ input[type="range"]::-webkit-slider-thumb {
   height: 15px;
   margin-top: -5px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--text-1);
   border: 2.5px solid var(--accent);
   box-shadow: var(--shadow-sm);
   transition: transform var(--dur-1);

@@ -60,6 +60,12 @@ from core.parts import (
     remap_parts_for_resume,
 )
 from core.progress import ProgressLedger
+from core.rate_limit import (
+    get_origin_rate_limiter,
+    parse_retry_after,
+    retry_after_from_headers,
+)
+from core.server_intelligence import get_server_profiles, origin_key
 from core.session import SessionManager
 from core.speed import SpeedTracker
 from core.state import DownloadState
@@ -272,6 +278,9 @@ class DownloadReport:
     validation: str = ""          # the completion gate's own verdict
     failure_reason: str = ""
     timeline: Dict[str, float] = field(default_factory=dict)
+    counters: Dict[str, Any] = field(default_factory=dict)
+    checksum_verified: bool = False
+    verification_scope: str = ""  # structural | structural+checksum | none/failed
 
     def to_dict(self) -> dict:
         return {
@@ -288,8 +297,11 @@ class DownloadReport:
             "duration": round(self.duration, 3),
             "integrity": self.integrity,
             "validation": self.validation,
+            "verification_scope": self.verification_scope,
+            "checksum_verified": self.checksum_verified,
             "failure_reason": self.failure_reason,
             "timeline": dict(self.timeline),
+            "counters": dict(self.counters),
         }
 
 
@@ -345,6 +357,14 @@ STALL_TIMEOUT = 20.0
 #: A stall is a transport hiccup, not a server rejection, so the retry is
 #: immediate-ish instead of walking the exponential backoff ladder.
 _STALL_RETRY_DELAY = 0.5
+
+#: A connection that dropped/reset *after* body bytes were written is also a
+#: transport hiccup: the bytes already on disk are proven and the retry resumes
+#: from them.  Re-issue the range quickly (bounded exponential) rather than
+#: sleeping the configured 3 s rejection backoff for what is usually a
+#: transient socket reset.  A genuine retry storm is still handled separately
+#: by SmartOptimizer.note_retry().
+_RESUME_RETRY_BASE = 0.25
 
 
 def _response_socket(response):
@@ -431,26 +451,18 @@ def _retry_after_seconds(exc: BaseException) -> Optional[float]:
     """
     response = getattr(exc, "response", None)
     if response is None:
+        # A redirect hop refused because of an active origin cooldown carries
+        # the remaining wait directly (not as a response object).
+        direct = getattr(exc, "retry_after", None)
+        if direct is not None:
+            try:
+                value = float(direct)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            if value == value and value not in (float("inf"), float("-inf")):
+                return max(0.0, value)
         return None
-    raw = (getattr(response, "headers", {}) or {}).get("Retry-After")
-    if not raw:
-        return None
-    raw = str(raw).strip()
-    if raw.isdigit():
-        return float(raw)
-    try:
-        from email.utils import parsedate_to_datetime
-
-        target = parsedate_to_datetime(raw)
-    except (TypeError, ValueError):
-        return None
-    if target is None:
-        return None
-    try:
-        now = datetime.now(target.tzinfo) if target.tzinfo else datetime.now()
-    except Exception:
-        return None
-    return max(0.0, (target - now).total_seconds())
+    return retry_after_from_headers(getattr(response, "headers", {}) or {})
 
 
 def _retry_delay(attempt: int, config: AppConfig, status: Optional[int] = None,
@@ -751,6 +763,7 @@ class DownloadController:
         session_manager: Optional[SessionManager] = None,
         console_print: Optional[Callable[..., None]] = None,
         show_progress: bool = True,
+        rate_limiter=None,
     ):
         self.config = config
         # Ensure the session picks up proxy/auth/cookies from the config.
@@ -803,6 +816,52 @@ class DownloadController:
         # Seconds the metadata probe already spent on this download, subtracted
         # from the pre-first-byte budget so the two phases cannot add up.
         self._startup_credit: float = 0.0
+        # Process-wide origin rate-limit coordinator (shared by every download
+        # and metadata probe), injectable for deterministic tests.
+        self._origin_limiter = (
+            rate_limiter if rate_limiter is not None
+            else get_origin_rate_limiter()
+        )
+        # Per-download observability counters.  A fresh dict is installed at
+        # the start of each download attempt; updates are serialised because
+        # part workers report concurrently.
+        self._metrics_lock = threading.Lock()
+        self._metrics: Dict[str, Any] = self._fresh_metrics()
+        # Adaptive optimizer for the current download, used to inform it when
+        # a global speed cap is enabled/disabled mid-transfer.
+        self._active_optimizer = None
+
+    @staticmethod
+    def _fresh_metrics() -> Dict[str, Any]:
+        return {
+            "application_requests": 0,
+            # Explicitly zero: both SessionManager transports are built with
+            # urllib3 Retry(total=connect=read=status=0); every retry is an
+            # application attempt visible in the controller's logs.
+            "transport_retries": 0,
+            "connection_failures": 0,
+            "timeouts": 0,
+            "http_status_retries": 0,
+            "range_retries": 0,
+            "stall_resumes": 0,
+            "redirect_hops": 0,
+            "origin_cooldowns": 0,
+            "origin_waits": 0,
+            "origin_wait_ms": 0,
+            "rate_limit_responses": 0,
+        }
+
+    def _count(self, name: str, amount: int = 1) -> None:
+        """Increment one diagnostic counter without affecting the hot path."""
+        try:
+            with self._metrics_lock:
+                self._metrics[name] = int(self._metrics.get(name, 0)) + int(amount)
+        except Exception:
+            pass
+
+    def _counters_snapshot(self) -> Dict[str, Any]:
+        with self._metrics_lock:
+            return dict(self._metrics)
 
     # ------------------------------------------------------------------ #
     # Per-download phase reporting
@@ -872,17 +931,32 @@ class DownloadController:
         expected = int(state.get("expected_length") or 0)
         length_known = bool(state.get("length_known"))
         gate = str(state.get("validation") or "")
+        checksum_verified = bool(
+            succeeded and state.get("checksum_verified")
+        )
+        structural_verified = bool(
+            succeeded and state.get("structural_verified")
+        )
 
         if not succeeded:
             integrity = "failed"
-        elif not length_known:
-            # No declared length: nothing independent can confirm the file is
-            # whole.  Saying "verified" here would be a lie.
-            integrity = "unverifiable"
-        elif gate or self.config.verify_size:
+            scope = "failed"
+        elif checksum_verified:
+            # An externally supplied checksum was actually checked and matched;
+            # this is the strongest independent verification the engine can
+            # provide without fetching a manifest itself.
             integrity = "verified"
+            scope = "structural+checksum"
+        elif length_known and structural_verified:
+            # Exact segment/length/layout checks passed, but no independent
+            # source checksum was supplied.  Callers must read this as
+            # structural verification, not proof of source authenticity.
+            integrity = "verified"
+            scope = "structural"
         else:
+            # No declared length or size verification was not performed.
             integrity = "unverifiable"
+            scope = "none"
 
         return DownloadReport(
             url=redact_secrets(url),
@@ -900,6 +974,9 @@ class DownloadController:
             validation=gate,
             failure_reason=("" if succeeded else redact_secrets(self.last_error or "")),
             timeline=marks,
+            counters=self._counters_snapshot(),
+            checksum_verified=checksum_verified,
+            verification_scope=scope,
         )
 
     @property
@@ -1082,15 +1159,16 @@ class DownloadController:
         stream: bool = False,
         session=None,
     ) -> requests.Response:
-        """Issue a request through the given transport (default: main session).
+        """Issue one explicit application-level request (no hidden retries).
 
-        ``session`` may be the probe transport (``SessionManager.probe_session``)
-        which retries almost nothing — used for pre-first-byte requests so a
-        dead-but-accepting server can never multiply its read timeout into a
-        multi-minute stall before the first byte.
+        Both transports are configured with zero urllib3 retries, so this call
+        is exactly one wire attempt.  Retry policy belongs to the controller's
+        bounded part/single-stream loops and the probe's explicit fallback.
+        Redirect hops followed by requests are counted for diagnostics.
         """
         sess = session if session is not None else self.session.session
-        return sess.get(
+        self._count("application_requests")
+        response = sess.get(
             url,
             headers=headers,
             timeout=timeout,
@@ -1098,6 +1176,13 @@ class DownloadController:
             verify=self.config.verify_ssl,
             allow_redirects=True,
         )
+        try:
+            hops = len(getattr(response, "history", ()) or ())
+            if hops:
+                self._count("redirect_hops", hops)
+        except Exception:
+            pass
+        return response
 
     def _notify_progress(
         self,
@@ -1130,6 +1215,36 @@ class DownloadController:
             pass
 
     def _throttle(self, chunk_len: int, control=None) -> None:
+        # Resolve the global limiter dynamically: enabling, disabling or
+        # replacing the process-wide cap from settings while a transfer is
+        # already active must take effect on the next chunk, not only on the
+        # next download's controller.
+        global_limiter = get_global_limiter()
+        if global_limiter is not self._limiter:
+            adopt = True
+            if global_limiter is None:
+                # Only treat a cleared global limiter as "disable my cap" when
+                # this download's own config no longer asks for a cap.  A
+                # different component/test carrying an uncapped config cannot
+                # silently remove an active task's configured limit.
+                try:
+                    own_cap = int(getattr(self.config, "max_speed_bps", 0) or 0)
+                except (TypeError, ValueError):
+                    own_cap = 0
+                adopt = own_cap <= 0
+            if adopt:
+                self._limiter = global_limiter
+                opt = getattr(self, "_active_optimizer", None)
+                if opt is not None:
+                    try:
+                        opt.set_speed_limited(
+                            bool(global_limiter is not None and global_limiter.enabled)
+                        )
+                    except Exception:
+                        pass
+        # Use the effective limiter (possibly retained above against a
+        # different config's uncapped sync).  Without this, a retained cap
+        # would be skipped because local global_limiter was None.
         global_limiter = self._limiter
         task_limiter = self._task_limiter
         if global_limiter is None and task_limiter is None:
@@ -1175,6 +1290,180 @@ class DownloadController:
             return not bool(control.cancelled)
         return DownloadContext.wait_if_paused()
 
+    def _request_stopped(self, control) -> bool:
+        return bool(
+            DownloadContext._cancel_event.is_set()
+            or self._ctl_cancelled(control)
+        )
+
+    def _acquire_request_slots(
+        self,
+        url: str,
+        control=None,
+        optimizer=None,
+        slot_governor=None,
+        meter=None,
+    ) -> bool:
+        """Wait for rate-limit gates, then acquire governor/budget/meter slots.
+
+        Every wait happens *before* a slot is held (or after releasing slots) so
+        a worker backing off from a 429 or waiting for a paused task never
+        starves healthy queued ranges.  Returns ``True`` only when all requested
+        slots are held; on cancellation/False no slot is held.
+        """
+        stop_fn = lambda: self._request_stopped(control)
+        while True:
+            if stop_fn():
+                return False
+            if not self._ctl_wait(control):
+                return False
+            # Shared origin cooldown (429).  The condition wait wakes on
+            # cooldown extension and times out at expiry; no slot is held.
+            try:
+                gate_before = self._origin_limiter.gate_remaining(url)
+            except Exception:
+                gate_before = 0.0
+            if gate_before > 0.0:
+                self._count("origin_waits")
+                self._count("origin_wait_ms", int(max(0.0, gate_before) * 1000.0))
+            try:
+                allowed = self._origin_limiter.wait_until_cooldown(
+                    url, should_stop=stop_fn, poll=0.25
+                )
+            except Exception:
+                allowed = True
+            if not allowed or stop_fn():
+                return False
+            # Legacy/optimizer-local pause (kept compatible with standalone
+            # optimizer tests and custom optimizers).
+            if optimizer is not None:
+                _pause_fn = getattr(optimizer, "server_pause_remaining", None)
+                if _pause_fn is not None:
+                    while True:
+                        try:
+                            pause_left = float(_pause_fn())
+                        except Exception:
+                            pause_left = 0.0
+                        if pause_left <= 0.0:
+                            break
+                        if not _interruptible_sleep(min(pause_left, 0.25), control):
+                            return False
+                        if stop_fn():
+                            return False
+
+            governor_held = False
+            budget_held = False
+            meter_entered = False
+            acquired = False
+            sleep_for = 0.0
+            try:
+                if slot_governor is not None:
+                    if not slot_governor.acquire(stop_fn):
+                        return False
+                    governor_held = True
+                if not self._budget.acquire(stop_fn):
+                    return False
+                budget_held = True
+                if meter is not None:
+                    meter.enter()
+                    meter_entered = True
+                if stop_fn():
+                    return False
+                # Recheck both gates after slots exist and atomically claim the
+                # staggered origin probe slot.  If not allowed yet, release all
+                # slots in ``finally`` and sleep outside them below.
+                try:
+                    claim_wait = float(self._origin_limiter.claim_probe(url))
+                except Exception:
+                    claim_wait = 0.0
+                opt_wait = 0.0
+                if optimizer is not None:
+                    _pause_fn = getattr(optimizer, "server_pause_remaining", None)
+                    if _pause_fn is not None:
+                        try:
+                            opt_wait = max(0.0, float(_pause_fn()))
+                        except Exception:
+                            opt_wait = 0.0
+                wait = max(claim_wait, opt_wait)
+                if wait <= 0.0:
+                    acquired = True
+                    return True
+                sleep_for = min(wait, 0.25)
+            finally:
+                if not acquired:
+                    if meter_entered and meter is not None:
+                        meter.exit()
+                    if budget_held:
+                        self._budget.release()
+                    if governor_held and slot_governor is not None:
+                        slot_governor.release()
+            if sleep_for > 0.0:
+                if not _interruptible_sleep(sleep_for, control):
+                    return False
+
+    @staticmethod
+    def _exception_response_url(exc: BaseException, fallback_url: str) -> str:
+        response = getattr(exc, "response", None)
+        try:
+            candidate = getattr(response, "url", None)
+        except Exception:
+            candidate = None
+        return str(candidate or fallback_url)
+
+    def _record_origin_rate_limit(
+        self,
+        url: str,
+        exc: BaseException,
+        status: Optional[int],
+        retry_after: Optional[float],
+    ) -> None:
+        """Record a rate-limit response in the process-wide origin coordinator."""
+        # The shared origin cooldown is specifically for HTTP 429 rate-limit
+        # responses.  5xx/503 Retry-After is handled by the bounded per-part
+        # retry delay; pausing every worker for a connection-limit 503 wave
+        # created an 8 s regression on the local connection-limit scenario.
+        if status != 429:
+            return
+        target = self._exception_response_url(exc, url)
+        try:
+            before = self._origin_limiter.state(target)
+            before_deadline = before.cooldown_until if before is not None else 0.0
+            remaining = self._origin_limiter.note_rate_limit(target, retry_after)
+            self._count("origin_cooldowns")
+            after = self._origin_limiter.state(target)
+            after_deadline = after.cooldown_until if after is not None else 0.0
+            if after_deadline > before_deadline + 0.05:
+                origin = origin_key(target) or "origin"
+                self._print(
+                    f"[yellow]Origin rate limit (HTTP 429) for {origin}: "
+                    f"pausing {remaining:.1f}s[/yellow]"
+                )
+        except Exception:
+            pass
+
+    def _record_failure_metrics(
+        self,
+        exc: BaseException,
+        status: Optional[int],
+        *,
+        first_byte_seen: bool,
+        will_retry: bool,
+        stalled: bool = False,
+    ) -> None:
+        if status is None:
+            if _is_timeout_like(exc):
+                self._count("timeouts")
+            else:
+                self._count("connection_failures")
+            if will_retry and first_byte_seen:
+                self._count("range_retries")
+                if stalled or _is_timeout_like(exc):
+                    self._count("stall_resumes")
+        elif will_retry:
+            self._count("http_status_retries")
+        if status == 429:
+            self._count("rate_limit_responses")
+
     # ------------------------------------------------------------------ #
     # Part download
     # ------------------------------------------------------------------ #
@@ -1192,6 +1481,7 @@ class DownloadController:
         range_state: Optional["_RangeState"] = None,
         entity_guard: Optional["_EntityGuard"] = None,
         meter: Optional[ConnectionMeter] = None,
+        slot_governor=None,
     ) -> bool:
         """Download one byte-range part with retry, rate-limiting, and perf-optimised progress.
 
@@ -1227,6 +1517,7 @@ class DownloadController:
         # Wall-clock cap for the whole pre-first-byte phase (all attempts).
         startup_deadline = time.monotonic() + self._startup_budget()
         first_byte_seen = False
+        next_retry_delay = 0.0
 
         for attempt in range(1, max_retries + 1):
             if cancel_event.is_set() or self._ctl_cancelled(control):
@@ -1238,26 +1529,18 @@ class DownloadController:
                 return False
             if not self._ctl_wait(control):
                 return False
+            if next_retry_delay > 0.0:
+                # Retry backoff runs between attempts, after the previous
+                # attempt's finally released the governor/budget/meter slots,
+                # so a sleeping retry never starves healthy queued ranges.
+                delay = next_retry_delay
+                next_retry_delay = 0.0
+                if not _interruptible_sleep(delay, control):
+                    return False
 
             if part.is_complete:
                 part.done = True
                 return True
-
-            # Budget the pre-first-byte phase before spending a request.
-            timeouts = self._startup_timeouts(first_byte_seen, startup_deadline)
-            if timeouts is None:
-                self.last_error = (
-                    "Server accepted the connection but sent no data within "
-                    f"{self._startup_budget():.0f}s. It may be down, rate-limiting, "
-                    "or waiting for a browser session."
-                )
-                self._print(f"[red]{self.last_error}[/red]")
-                log.warning(
-                    "TIMELINE %s gave up waiting for a first byte (%s)",
-                    self._timeline.summary() if self._timeline else "",
-                    redact_secrets(url),
-                )
-                return False
 
             existing = part.downloaded_size
             range_start = part.start + existing
@@ -1278,15 +1561,32 @@ class DownloadController:
             headers.pop("Sec-Fetch-User", None)
             headers.pop("Upgrade-Insecure-Requests", None)
 
-            # Take a slot in the process-wide connection budget for the life of
-            # this request.  Acquired *inside* the per-download governor slot so
-            # the two limits compose: the governor decides how much of this
-            # download runs at once, the budget decides how much of the machine
-            # is in use overall.
-            self._budget.acquire()
-            if meter is not None:
-                meter.enter()
+            # Wait for shared origin cooldowns/pauses and acquire the governor
+            # + budget + meter slots only after those waits.  Gate/queue time is
+            # excluded from the network startup budget.  The finally below
+            # releases every acquired slot before any retry sleep.
+            _slots_started = time.monotonic()
+            if not self._acquire_request_slots(
+                url, control, optimizer=optimizer,
+                slot_governor=slot_governor, meter=meter,
+            ):
+                return False
+            startup_deadline += max(0.0, time.monotonic() - _slots_started)
             try:
+                timeouts = self._startup_timeouts(first_byte_seen, startup_deadline)
+                if timeouts is None:
+                    self.last_error = (
+                        "Server accepted the connection but sent no data within "
+                        f"{self._startup_budget():.0f}s. It may be down, "
+                        "rate-limiting, or waiting for a browser session."
+                    )
+                    self._print(f"[red]{self.last_error}[/red]")
+                    log.warning(
+                        "TIMELINE %s gave up waiting for a first byte (%s)",
+                        self._timeline.summary() if self._timeline else "",
+                        redact_secrets(url),
+                    )
+                    return False
                 with self.smart_request(url, headers=headers, stream=True,
                                         timeout=timeouts,
                                         session=self.session.probe_session
@@ -1315,16 +1615,15 @@ class DownloadController:
                         )
                         return False
 
-                    # Content-Type check: only on first attempt (probe already
-                    # caught the fast-path case; this is a safety net for
-                    # token-expiry mid-stream).
-                    if attempt == 1:
-                        ct = response.headers.get("Content-Type", "")
-                        if is_html_error_response(ct, ""):
-                            raise requests.HTTPError(
-                                "server returned an HTML page instead of the file",
-                                response=response,
-                            )
+                    # Reject an HTML interstitial on every attempt: a token can
+                    # expire after the probe and a retry must not write HTML
+                    # into a range that claims to be file bytes.
+                    ct = response.headers.get("Content-Type", "")
+                    if is_html_error_response(ct, ""):
+                        raise requests.HTTPError(
+                            "server returned an HTML page instead of the file",
+                            response=response,
+                        )
 
                     bytes_remaining = part.end - range_start + 1
 
@@ -1347,6 +1646,22 @@ class DownloadController:
                         return False
 
                     if response.status_code == 206:
+                        # A ranged response is only meaningful for the identity
+                        # representation: transparent decoding of a compressed
+                        # 206 would shift every byte offset and corrupt the range.
+                        encoding = (
+                            response.headers.get("Content-Encoding") or ""
+                        ).strip().lower()
+                        if encoding not in ("", "identity", "none"):
+                            if range_state is not None:
+                                range_state.mark_unusable()
+                            self._print(
+                                "[yellow]⚠ Part "
+                                f"{part.index}: compressed 206 response "
+                                f"(Content-Encoding: {encoding}) - restarting "
+                                "as a single stream.[/yellow]"
+                            )
+                            return False
                         # ---- Prove these bytes belong at this offset ------
                         # A 206 is only meaningful if it says *which* bytes it
                         # is carrying.  Without this check a server (or an
@@ -1462,6 +1777,11 @@ class DownloadController:
                             chunk_len = len(raw_chunk)
                             dest.write(raw_chunk)
                             if part.shared:
+                                # Flush before advancing the authoritative
+                                # shared-file prefix: checkpoint state must never
+                                # claim bytes still sitting in Python's user-
+                                # space write buffer after a crash.
+                                dest.flush()
                                 part.advance(chunk_len)
                             if not first_byte_seen:
                                 first_byte_seen = True
@@ -1497,11 +1817,15 @@ class DownloadController:
 
             except (requests.RequestException, OSError, ConnectionError) as exc:
                 retryable, status = _is_retryable_exception(exc)
+                try:
+                    _retry_after = _retry_after_seconds(exc)
+                except Exception:
+                    _retry_after = None
                 # A 401/403 on a request that carried a Referer may be *caused*
                 # by that Referer: some servers reject any request bearing one
                 # while answering the identical request without it.  Disprove it
                 # once per host, immediately and without spending the retry
-                # ladder — the attempt counter still advances, so this can never
+                # ladder - the attempt counter still advances, so this can never
                 # loop.
                 if (
                     status in (401, 403)
@@ -1513,38 +1837,62 @@ class DownloadController:
                         "was sent; retrying without one.[/yellow]"
                     )
                     continue
-                # Every retry — stall, reset, timeout — is evidence that the
+                # Record a rate-limit response in the shared process-wide
+                # coordinator before any retry decision so every download and
+                # probe targeting this origin observes the same cooldown.
+                self._record_origin_rate_limit(url, exc, status, _retry_after)
+                stalled = first_byte_seen and _is_timeout_like(exc)
+                transport_resume = first_byte_seen and status is None
+                will_retry = bool(
+                    retryable
+                    and attempt < max_retries
+                    and (first_byte_seen or attempt < startup_attempts)
+                )
+                self._record_failure_metrics(
+                    exc, status, first_byte_seen=first_byte_seen,
+                    will_retry=will_retry, stalled=stalled,
+                )
+                # Every retry - stall, reset, timeout - is evidence that the
                 # sockets this plan holds are not being served.  The controller
                 # halves on a storm; a stable-but-slow link never collapses, so
                 # this is the only signal that can shrink the plan there.
-                if optimizer is not None:
+                # Explicit HTTP error statuses are already handled by
+                # on_server_error() below; counting the same rejection twice
+                # (once as a status wave and once as a retry) quartered
+                # concurrency on a server that merely limits connections.
+                if optimizer is not None and status is None:
                     try:
                         optimizer.note_retry()
                     except Exception:  # pragma: no cover
                         pass
                 # Every byte the ledger counted is already in the part file (the
                 # handle closes on the way out) and the retry resumes from it,
-                # so there is nothing to reconcile here any more — the old
+                # so there is nothing to reconcile here any more - the old
                 # "flush the local tail" step existed only because the counter
                 # was batched in user space.
                 #
                 # A read timeout *after* the first byte means the connection
                 # went silent: the server is not rejecting us, so this is not a
                 # reason to halve concurrency (which on_server_error does for
-                # status codes and refusals).  Re-issue the range from the
-                # offset already on disk and keep the connection count.
-                stalled = first_byte_seen and _is_timeout_like(exc)
-                if optimizer is not None and not stalled:
+                # status codes and refusals).  The same is true of a socket
+                # reset / truncated body after useful bytes have already been
+                # written: resume from the offset on disk without punishing
+                # the whole download's connection count or sleeping the
+                # rejection ladder.
+                if optimizer is not None and not stalled and not transport_resume:
                     try:
-                        optimizer.on_server_error(status)
+                        optimizer.on_server_error(status, retry_after=_retry_after)
+                    except TypeError:
+                        try:
+                            optimizer.on_server_error(status)
+                        except Exception:
+                            pass
                     except Exception:
                         pass
                 # Pre-first-byte attempts are capped: a server that never
                 # delivers a byte within the startup budget should fail fast
                 # instead of retrying for minutes.
-                if not retryable or attempt >= max_retries or (
-                    not first_byte_seen and attempt >= startup_attempts
-                ):
+                if not will_retry:
                     detail = f" (HTTP {status})" if status else ""
                     self.last_error = friendly_error_message(
                         exc, status, will_retry=False
@@ -1565,7 +1913,7 @@ class DownloadController:
                     self.config,
                     status,
                     started=first_byte_seen,
-                    retry_after=_retry_after_seconds(exc),
+                    retry_after=_retry_after,
                 )
                 if stalled:
                     # A silent socket is a transport hiccup, not a rejection:
@@ -1574,7 +1922,19 @@ class DownloadController:
                     delay = min(delay, _STALL_RETRY_DELAY)
                     self._print(
                         f"[yellow]Part {part.index}: no data for "
-                        f"{self._startup_timeouts(True, None)[1]:.0f}s — "
+                        f"{self._startup_timeouts(True, None)[1]:.0f}s - "
+                        f"resuming from byte {part.start + part.downloaded_size}"
+                        "[/yellow]"
+                    )
+                elif transport_resume:
+                    # Connection reset / truncated body after data landed:
+                    # resume promptly from the bytes already written.
+                    delay = min(
+                        delay,
+                        _RESUME_RETRY_BASE * (2 ** min(attempt - 1, 2)),
+                    )
+                    self._print(
+                        f"[yellow]Part {part.index}: connection lost - "
                         f"resuming from byte {part.start + part.downloaded_size}"
                         "[/yellow]"
                     )
@@ -1591,13 +1951,17 @@ class DownloadController:
                         )
                         self._print(f"[red]{self.last_error}[/red]")
                         return False
-                if not _interruptible_sleep(delay, control):
-                    return False
+                # Defer the sleep until after this block's ``finally`` has
+                # released the connection/meter/budget slots (``continue``
+                # executes finally before the next loop iteration begins).
+                next_retry_delay = delay
                 continue
             finally:
                 if meter is not None:
                     meter.exit()
                 self._budget.release()
+                if slot_governor is not None:
+                    slot_governor.release()
 
         return False
 
@@ -1611,6 +1975,8 @@ class DownloadController:
         ledger: ProgressLedger,
         control=None,
         meter: Optional[ConnectionMeter] = None,
+        verify_checksum: bool = False,
+        expected_hash: str = "",
     ) -> bool:
         tmp_path = file_path.with_suffix(file_path.suffix + self.config.temp_extension)
         speed_tracker = SpeedTracker(
@@ -1631,26 +1997,22 @@ class DownloadController:
         # seconds with a specific error instead of stalling for ~90 s.
         startup_deadline = time.monotonic() + self._startup_budget()
         first_byte_seen = False
+        next_retry_delay = 0.0
+        guard = _EntityGuard()
+        known_total = 0
 
         for attempt in range(1, max_retries + 1):
             if cancel_event.is_set() or self._ctl_cancelled(control):
                 return False
             if not self._ctl_wait(control):
                 return False
-
-            timeouts = self._startup_timeouts(first_byte_seen, startup_deadline)
-            if timeouts is None:
-                self.last_error = (
-                    "Server accepted the connection but sent no data within "
-                    f"{self._startup_budget():.0f}s. It may be down, rate-limiting, "
-                    "or waiting for a browser session."
-                )
-                self._print(f"[red]{self.last_error}[/red]")
-                log.warning(
-                    "TIMELINE gave up waiting for a first byte (%s)",
-                    self._timeline.summary() if self._timeline else "",
-                )
-                return False
+            if next_retry_delay > 0.0:
+                # Sleep after the previous attempt released its budget/meter
+                # slots, never while holding a connection slot.
+                delay = next_retry_delay
+                next_retry_delay = 0.0
+                if not _interruptible_sleep(delay, control):
+                    return False
 
             resume_from = tmp_path.stat().st_size if tmp_path.exists() else 0
             range_header = f"bytes={resume_from}-" if resume_from > 0 else None
@@ -1662,10 +2024,27 @@ class DownloadController:
                 omit_referer=self.session.should_omit_referer(url),
             )
 
-            self._budget.acquire()
-            if meter is not None:
-                meter.enter()
+            _slots_started = time.monotonic()
+            if not self._acquire_request_slots(
+                url, control, optimizer=None,
+                slot_governor=None, meter=meter,
+            ):
+                return False
+            startup_deadline += max(0.0, time.monotonic() - _slots_started)
             try:
+                timeouts = self._startup_timeouts(first_byte_seen, startup_deadline)
+                if timeouts is None:
+                    self.last_error = (
+                        "Server accepted the connection but sent no data within "
+                        f"{self._startup_budget():.0f}s. It may be down, "
+                        "rate-limiting, or waiting for a browser session."
+                    )
+                    self._print(f"[red]{self.last_error}[/red]")
+                    log.warning(
+                        "TIMELINE gave up waiting for a first byte (%s)",
+                        self._timeline.summary() if self._timeline else "",
+                    )
+                    return False
                 with self.smart_request(url, headers=headers, stream=True,
                                         timeout=timeouts,
                                         session=self.session.probe_session
@@ -1682,36 +2061,122 @@ class DownloadController:
                             response=response,
                         )
 
+                    # The remote resource must stay the same object across
+                    # retries; never append bytes from a replaced file.
+                    if not guard.observe(response.headers):
+                        tmp_path.unlink(missing_ok=True)
+                        ledger.reset(0, 0)
+                        guard = _EntityGuard()
+                        self._print(
+                            "[yellow]⚠ The file changed on the server during "
+                            "the download — restarting from zero.[/yellow]"
+                        )
+                        raise requests.ConnectionError(
+                            "remote file changed during download; restarting"
+                        )
+
+                    encoding = (
+                        response.headers.get("Content-Encoding") or ""
+                    ).strip().lower()
+                    identity_encoded = encoding in ("", "identity", "none")
+
                     if response.status_code == 200 and resume_from > 0:
+                        # Full body restarts the temp file; never append it to
+                        # an old partial prefix.
                         tmp_path.unlink(missing_ok=True)
                         resume_from = 0
+                        ledger.reset(0, 0)
 
-                    if response.status_code == 206 and resume_from > 0:
-                        cr_start = _content_range_start(
+                    total = 0
+                    if response.status_code == 206:
+                        if not identity_encoded:
+                            tmp_path.unlink(missing_ok=True)
+                            try:
+                                # Keep a resumable placeholder for cleanup/resume
+                                # (zero bytes are known); never treat the
+                                # compressed body as identity offsets.
+                                tmp_path.touch(exist_ok=True)
+                            except OSError:
+                                pass
+                            ledger.reset(0, 0)
+                            self._print(
+                                "[yellow]⚠ Compressed ranged response cannot be "
+                                "safely resumed — restarting without Range."
+                                "[/yellow]"
+                            )
+                            raise requests.ConnectionError(
+                                "compressed ranged response; restarting"
+                            )
+                        span = _content_range_span(
                             response.headers.get("Content-Range", "")
                         )
-                        if cr_start is not None and cr_start != resume_from:
-                            # The server resumed at a different offset than the
-                            # one requested.  Appending would interleave two
-                            # different byte ranges into one file, so start this
-                            # attempt over from zero instead.
-                            self._print(
-                                f"[yellow]⚠ Server returned range starting at "
-                                f"{cr_start} instead of {resume_from}; "
-                                "restarting this attempt.[/yellow]"
-                            )
+                        if span is None or span[0] != resume_from:
                             tmp_path.unlink(missing_ok=True)
-                            resume_from = 0
-
-                    total = int(response.headers.get("Content-Length", 0))
-                    if response.status_code == 206:
-                        cr = response.headers.get("Content-Range", "")
-                        if "/" in cr:
                             try:
-                                total = int(cr.split("/")[1])
-                            except ValueError:
+                                tmp_path.touch(exist_ok=True)
+                            except OSError:
                                 pass
-                        total = max(total, resume_from)
+                            ledger.reset(0, 0)
+                            self._print(
+                                "[yellow]⚠ Server returned an unexpected range "
+                                "for a single-stream resume — restarting from "
+                                "zero.[/yellow]"
+                            )
+                            raise requests.ConnectionError(
+                                "server returned an unexpected range start"
+                            )
+                        cr_start, cr_end, cr_total = span
+                        declared_len = response.headers.get("Content-Length")
+                        if declared_len is not None:
+                            try:
+                                declared_int = int(declared_len)
+                            except (TypeError, ValueError):
+                                declared_int = -1
+                            if declared_int != cr_end - cr_start + 1:
+                                tmp_path.unlink(missing_ok=True)
+                                ledger.reset(0, 0)
+                                raise requests.ConnectionError(
+                                    "206 Content-Length does not match Content-Range"
+                                )
+                        if cr_total > 0:
+                            total = cr_total
+                        else:
+                            try:
+                                total = int(response.headers.get("Content-Length", 0))
+                            except (TypeError, ValueError):
+                                total = 0
+                            total = max(total, resume_from)
+                    else:
+                        if identity_encoded:
+                            try:
+                                total = int(response.headers.get("Content-Length", 0))
+                            except (TypeError, ValueError):
+                                total = 0
+                        else:
+                            # Transparent decoding changes the byte count; do
+                            # not pretend Content-Length describes the decoded
+                            # entity.
+                            total = 0
+
+                    if total > 0:
+                        if known_total and total != known_total:
+                            tmp_path.unlink(missing_ok=True)
+                            ledger.reset(0, 0)
+                            guard = _EntityGuard()
+                            # The next request must accept the new entity's
+                            # length; retaining the old value would keep
+                            # treating every retry as another size change.
+                            known_total = 0
+                            self._print(
+                                "[yellow]⚠ Server file size changed during the "
+                                "download — restarting from zero.[/yellow]"
+                            )
+                            raise requests.ConnectionError(
+                                "remote file size changed during download"
+                            )
+                        known_total = total
+                        self._report_state["expected_length"] = total
+                        self._report_state["length_known"] = True
 
                     progress_context = (
                         create_download_progress(speed_tracker)
@@ -1757,6 +2222,10 @@ class DownloadController:
                                 downloaded += chunk_len
                                 if not first_byte_seen:
                                     first_byte_seen = True
+                                    self._tighten_read_timeout(
+                                        response,
+                                        self._startup_timeouts(True, None)[1],
+                                    )
                                     self._fire_first_byte()
 
                                 ledger.add(chunk_len)
@@ -1775,16 +2244,62 @@ class DownloadController:
                     and total > 0
                     and tmp_path.stat().st_size != total
                 ):
-                    raise OSError(
+                    raise requests.ConnectionError(
                         f"Incomplete download: {tmp_path.stat().st_size}/{total}"
                     )
 
+                # Apply the same completion/optional-checksum gate to the
+                # single-stream path as to the ranged path.  Historically this
+                # branch returned True without ever checking a user-supplied
+                # checksum.
+                output_ok, output_err = self._validate_output(
+                    tmp_path,
+                    total if self.config.verify_size else 0,
+                    expected_hash if (verify_checksum and expected_hash) else "",
+                )
+                self._report_state["validation"] = (
+                    "passed" if output_ok else (output_err or "rejected")
+                )
+                if not output_ok:
+                    self.last_error = output_err
+                    self._print(f"[bold red]{output_err}")
+                    try:
+                        tmp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    return False
+                self._report_state["checksum_verified"] = bool(
+                    verify_checksum and expected_hash
+                )
+                self._report_state["structural_verified"] = bool(
+                    self.config.verify_size and total > 0
+                )
+                if verify_checksum and expected_hash:
+                    self._print("[green]✓ Checksum verified!")
                 safe_rename(tmp_path, file_path)
+                try:
+                    actual_size = file_path.stat().st_size
+                    self._report_state["segments"] = [
+                        SegmentReport(
+                            index=0,
+                            start=0,
+                            end=max(0, actual_size - 1),
+                            expected=total or actual_size,
+                            written=actual_size,
+                            complete=True,
+                        )
+                    ]
+                except OSError:
+                    pass
                 self._print(f"[bold green]✓ Saved: {file_path}")
                 return True
 
             except (requests.RequestException, OSError) as exc:
                 retryable, status = _is_retryable_exception(exc)
+                try:
+                    _retry_after = _retry_after_seconds(exc)
+                except Exception:
+                    _retry_after = None
                 # Same Referer-rejection fallback as the part path.
                 if (
                     status in (401, 403)
@@ -1796,9 +2311,18 @@ class DownloadController:
                         "was sent; retrying without one.[/yellow]"
                     )
                     continue
-                if not retryable or attempt >= max_retries or (
-                    not first_byte_seen and attempt >= startup_attempts
-                ):
+                self._record_origin_rate_limit(url, exc, status, _retry_after)
+                will_retry = bool(
+                    retryable
+                    and attempt < max_retries
+                    and (first_byte_seen or attempt < startup_attempts)
+                )
+                stalled = first_byte_seen and _is_timeout_like(exc)
+                self._record_failure_metrics(
+                    exc, status, first_byte_seen=first_byte_seen,
+                    will_retry=will_retry, stalled=stalled,
+                )
+                if not will_retry:
                     self.last_error = friendly_error_message(
                         exc, status, will_retry=False
                     )
@@ -1813,8 +2337,18 @@ class DownloadController:
                     self.config,
                     status,
                     started=first_byte_seen,
-                    retry_after=_retry_after_seconds(exc),
+                    retry_after=_retry_after,
                 )
+                if first_byte_seen and status is None:
+                    # Socket reset / truncated single stream: the temp file
+                    # already holds the delivered prefix, so resume quickly
+                    # instead of sleeping the server-rejection backoff.
+                    delay = min(
+                        delay,
+                        _RESUME_RETRY_BASE * (2 ** min(attempt - 1, 2)),
+                    )
+                    if stalled:
+                        delay = min(delay, _STALL_RETRY_DELAY)
                 if not first_byte_seen:
                     # No body byte yet: these attempts are cheap, so never sleep
                     # the exponential ladder's long tail and never sleep past the
@@ -1828,8 +2362,9 @@ class DownloadController:
                         )
                         self._print(f"[red]{self.last_error}[/red]")
                         return False
-                if not _interruptible_sleep(delay, control):
-                    return False
+                # Defer sleep until the finally block has released the budget
+                # and meter slots (continue executes finally first).
+                next_retry_delay = delay
                 continue
             finally:
                 if meter is not None:
@@ -1884,8 +2419,15 @@ class DownloadController:
         One byte is enough: the validators live in the response headers.  Any
         failure returns empty strings, which the caller reads as "cannot tell"
         — never as "changed", because refusing every resume after a transient
-        network blip would be worse than the risk it avoids.
+        network blip would be worse than the risk it avoids.  A 429 is recorded
+        in the shared origin limiter so the transfer does not immediately hammer
+        the origin; a request during an active cooldown is skipped.
         """
+        try:
+            if self._origin_limiter.gate_remaining(url) > 0.0:
+                return "", ""
+        except Exception:
+            pass
         headers = build_browser_headers(
             url,
             self.config.user_agent,
@@ -1904,6 +2446,16 @@ class DownloadController:
                 ),
                 session=self.session.probe_session,
             ) as response:
+                if getattr(response, "status_code", None) == 429:
+                    try:
+                        self._origin_limiter.note_rate_limit(
+                            getattr(response, "url", None) or url,
+                            retry_after_from_headers(response.headers),
+                        )
+                        self._count("origin_cooldowns")
+                    except Exception:
+                        pass
+                    return "", ""
                 return (
                     (response.headers.get("ETag") or "").strip(),
                     (response.headers.get("Last-Modified") or "").strip(),
@@ -1938,6 +2490,13 @@ class DownloadController:
         """
         if len(parts) < 2 or total_size <= 0:
             return True, ""
+        try:
+            if self._origin_limiter.gate_remaining(url) > 0.0:
+                # The origin is cooling down after a 429; the layout probe is
+                # best-effort and must not bypass the shared cooldown.
+                return True, ""
+        except Exception:
+            pass
 
         ordered = sorted(parts, key=lambda p: p.start)
         seam = ordered[0].end
@@ -1970,9 +2529,24 @@ class DownloadController:
             return True, ""
 
         try:
+            if getattr(response, "status_code", None) == 429:
+                try:
+                    self._origin_limiter.note_rate_limit(
+                        getattr(response, "url", None) or url,
+                        retry_after_from_headers(response.headers),
+                    )
+                    self._count("origin_cooldowns")
+                except Exception:
+                    pass
+                return True, ""
             if response.status_code != 206:
                 # The server will not serve this range on demand; the transfer
                 # itself already validated every part it did serve.
+                return True, ""
+            encoding = (
+                response.headers.get("Content-Encoding") or ""
+            ).strip().lower()
+            if encoding not in ("", "identity", "none"):
                 return True, ""
             span = _content_range_span(response.headers.get("Content-Range", ""))
             if span is None or span[0] != start:
@@ -2057,13 +2631,20 @@ class DownloadController:
         block begins and would otherwise leave ``last_report`` at ``None``.
         """
         self._report = None
+        self._active_optimizer = None
+        # Per-attempt hooks for the expiring server profile (in-memory only).
+        self._profile_optimizer = None
+        self._profile_origin = ""
         # One meter per attempt.  It counts real simultaneous requests, which
         # is the honest replacement for the harness's server-side peak counter.
         self._meter = ConnectionMeter()
         self._report_state = {
             "strategy": "", "range_supported": False, "expected_length": 0,
             "length_known": False, "parts": [], "validation": "",
+            "checksum_verified": False, "structural_verified": False,
         }
+        with self._metrics_lock:
+            self._metrics = self._fresh_metrics()
         # Register this transfer so every download sees the same fair share of
         # the process-wide connection budget (see ConnectionBudget.fair_share).
         try:
@@ -2094,6 +2675,23 @@ class DownloadController:
             # timeline's "done" mark also fires on a failed single-stream
             # attempt, so inferring success from it would mislabel failures.
             self._report_state["ok"] = bool(outcome)
+            # Update the expiring per-origin concurrency hint after the attempt.
+            # Only a real adaptive plan has an optimizer; manual mode and
+            # single-stream transfers leave the store untouched.
+            try:
+                _prof_opt = getattr(self, "_profile_optimizer", None)
+                _prof_origin = getattr(self, "_profile_origin", "")
+                if _prof_opt is not None and _prof_origin:
+                    get_server_profiles().record(
+                        _prof_origin,
+                        ok=bool(outcome),
+                        connections=_prof_opt.final_connections,
+                        ceiling=_prof_opt.ceiling,
+                        adverse=_prof_opt.adverse_events > 0,
+                        fair_share_capped=_prof_opt.fair_share_capped,
+                    )
+            except Exception:  # pragma: no cover - profile hints are best-effort
+                log.debug("could not update server profile", exc_info=True)
             try:
                 self._report = self._build_report(url)
             except Exception:  # pragma: no cover - diagnostics are best-effort
@@ -2126,6 +2724,9 @@ class DownloadController:
         self._startup_credit = float(
             getattr(pre_analysis, "probe_seconds", 0.0) or 0.0
         )
+        probe_latency_s = float(
+            getattr(pre_analysis, "probe_seconds", 0.0) or 0.0
+        )
         self.wait_for_schedule(control)
         if self._ctl_cancelled(control):
             self._print("[yellow]Download cancelled before it started.[/yellow]")
@@ -2156,7 +2757,9 @@ class DownloadController:
             from core.analyzer import analyze_url as _analyze_url
 
             self._print("[dim]Probing URL...[/dim]")
+            _probe_started = time.monotonic()
             analysis = _analyze_url(url, self.config, self.session)
+            probe_latency_s = time.monotonic() - _probe_started
             reachable = bool(analysis.ok)
             total_size = int(analysis.total_size or 0)
             supports_range = bool(analysis.supports_range)
@@ -2312,6 +2915,8 @@ class DownloadController:
                 ok = self.single_thread_download(
                     transfer_url, file_path, ledger, control=control,
                     meter=self._meter,
+                    verify_checksum=verify_checksum,
+                    expected_hash=expected_hash or "",
                 )
                 self._timeline.mark("done")
                 self._log_timeline(url, "ok" if ok else "failed")
@@ -2361,6 +2966,11 @@ class DownloadController:
         optimizer = None
         governor = None
         layout = "parts"            # "parts" = .partN + merge; "direct" = final file
+        # Legacy/manual splits use the configured minimum range size.  When an
+        # adaptive plan intentionally schedules finer tail tiles (Latency-aware
+        # scheduler), build_parts must not re-cap the count back to the legacy
+        # floor; derive the smallest floor that preserves the planned count.
+        part_min_size = self.config.min_part_size
 
         # ---- Adaptive / Manual connection mode ------------------------
         # "manual" keeps the fixed thread count; every other value selects a
@@ -2384,13 +2994,56 @@ class DownloadController:
                 optimizer.set_fair_ceiling(self._budget.fair_share())
             except Exception:  # pragma: no cover
                 pass
+            # Apply an expiring per-origin concurrency hint (Server
+            # Intelligence).  It is only a starting point: the controller can
+            # still lower or probe back up, and the hint expires.
+            try:
+                _origin = origin_key(transfer_url)
+                self._profile_origin = _origin
+                self._profile_optimizer = optimizer
+                _prof = get_server_profiles().get(_origin)
+                if _prof is not None and _prof.safe_connections > 0:
+                    _ceiling_for_hint = min(
+                        optimizer.connection_limit, optimizer.ceiling
+                    )
+                    _hint = max(1, min(_ceiling_for_hint, _prof.safe_connections))
+                    optimizer.set_preferred_connections(_hint)
+                    self._print(
+                        f"[dim]Server profile: starting with {_hint} connection(s)[/dim]"
+                    )
+            except Exception:  # pragma: no cover - hints are best-effort
+                pass
             effective_threads, governor = optimizer.start(
-                total_size, supports_range, self.config.min_part_size
+                total_size, supports_range, self.config.min_part_size,
+                latency_s=probe_latency_s,
             )
+            if effective_threads > 0 and total_size > 0:
+                planned_tile_floor = max(
+                    64 * 1024, int(total_size) // max(1, int(effective_threads))
+                )
+                if planned_tile_floor < part_min_size:
+                    part_min_size = planned_tile_floor
             if self._limiter is not None and self._limiter.enabled:
                 optimizer.set_speed_limited(True)
+            self._active_optimizer = optimizer
         else:
             effective_threads = self.config.num_threads
+
+        # The optimizer schedules the original coarse ranges.  Tail fanout is
+        # a physical direct-write layout detail only: it must not increase the
+        # optimizer's connection allowance or alter its adaptation cutoff.
+        base_range_count = effective_threads
+        tail_fanout = getattr(optimizer, "tail_fanout", 1)
+        # A legacy .partN resume stays on its uniform layout; only a fresh
+        # direct plan or an existing direct plan uses the tail pieces.
+        use_tail_fanout = (
+            supports_range
+            and total_size > 0
+            and base_range_count > 1
+            and (loaded is None or getattr(loaded, "layout", "parts") == "direct")
+        )
+        planned_tail_fanout = tail_fanout if use_tail_fanout else 1
+        effective_threads = base_range_count + max(0, int(planned_tail_fanout) - 1)
 
         if loaded is not None:
             saved_threads = loaded.num_threads
@@ -2414,19 +3067,24 @@ class DownloadController:
                 for part in old_parts:
                     reachable = max(0, min(part.end + 1, available_tail) - part.start)
                     part.written = min(part.written, reachable)
-                if saved_threads == effective_threads:
+                desired_parts = build_direct_parts(
+                    total_size, base_range_count, file_path, part_min_size,
+                    tail_fanout=planned_tail_fanout,
+                )
+                same_layout = (
+                    [(p.index, p.start, p.end) for p in old_parts]
+                    == [(p.index, p.start, p.end) for p in desired_parts]
+                )
+                if saved_threads == effective_threads and same_layout:
                     parts = old_parts
                     self._print("[cyan]Resuming previous download...[/cyan]")
                 else:
                     self._print(
-                        "[yellow]Thread count changed "
+                        "[yellow]Range layout/thread count changed "
                         f"({saved_threads}→{effective_threads}); "
                         "remapping ranges...[/yellow]"
                     )
-                    parts = build_direct_parts(
-                        total_size, effective_threads, file_path,
-                        self.config.min_part_size,
-                    )
+                    parts = desired_parts
                     _carry_direct_coverage(old_parts, parts, available_tail)
             elif saved_threads == effective_threads:
                 parts = old_parts
@@ -2441,8 +3099,10 @@ class DownloadController:
                     total_size,
                     effective_threads,
                     file_path,
-                    self.config.min_part_size,
+                    part_min_size,
                 )
+            if parts is not None:
+                effective_threads = len(parts)
             if parts is not None and parts is not old_parts:
                 self._save_resume_state(
                     state_mgr, url, total_size, parts, effective_threads,
@@ -2458,8 +3118,9 @@ class DownloadController:
                 # whole-file merge to run afterwards, so post processing is
                 # validation only.  Resume state keeps per-range prefixes.
                 parts = build_direct_parts(
-                    total_size, effective_threads, file_path,
-                    self.config.min_part_size,
+                    total_size, base_range_count, file_path,
+                    part_min_size,
+                    tail_fanout=planned_tail_fanout,
                 )
                 layout = "direct"
                 try:
@@ -2477,7 +3138,7 @@ class DownloadController:
                     total_size,
                     effective_threads,
                     file_path,
-                    self.config.min_part_size,
+                    part_min_size,
                 )
                 layout = "parts"
             effective_threads = len(parts)
@@ -2585,14 +3246,21 @@ class DownloadController:
                     ledger.report(force=True)
 
                     failed_parts: List[DownloadPart] = []
-                    pool = _new_part_pool(
-                        max(len(pending_parts), self.config.num_threads)
-                    )
+                    # A bounded worker pool pulls queued ranges instead of
+                    # spawning one mostly-blocked thread per range.  Workers
+                    # keep arriving for the next small tile while any single
+                    # slow connection drains only its own tile, removing the
+                    # large-range tail that fixed per-thread ranges created.
+                    if governor is not None and optimizer is not None:
+                        pool_workers = max(
+                            1, min(len(pending_parts), optimizer.connection_limit)
+                        )
+                    else:
+                        pool_workers = max(len(pending_parts), self.config.num_threads)
+                    pool = _new_part_pool(pool_workers)
                     range_state = _RangeState()
 
                     def _run_part(part: DownloadPart) -> bool:
-                        if governor is not None:
-                            governor.acquire()
                         try:
                             return self.download_part(
                                 transfer_url,
@@ -2607,17 +3275,21 @@ class DownloadController:
                                 range_state=range_state,
                                 entity_guard=entity_guard,
                                 meter=self._meter,
+                                # The connection slot is acquired per network
+                                # attempt inside download_part, so a part
+                                # sleeping in retry backoff never parks a
+                                # governed connection slot while healthy
+                                # queued ranges could be transferring.
+                                slot_governor=governor,
                             )
                         finally:
                             # Reconcile upwards against what is actually on
                             # disk: the part handles are buffered, so the sum of
-                            # part sizes can lag the ledger.  Never lower it —
+                            # part sizes can lag the ledger.  Never lower it -
                             # that would make the bar jump backwards when one
                             # part finishes while another still has data in
                             # flight.
                             ledger.raise_to(sum(p.downloaded_size for p in parts))
-                            if governor is not None:
-                                governor.release()
 
                     try:
                         futures = {pool.submit(_run_part, p): p for p in pending_parts}
@@ -2679,6 +3351,8 @@ class DownloadController:
                         ok = self.single_thread_download(
                             transfer_url, file_path, ledger, control=control,
                             meter=self._meter,
+                            verify_checksum=verify_checksum,
+                            expected_hash=expected_hash or "",
                         )
                         self._timeline.mark("done")
                         self._log_timeline(url, "ok (single-stream fallback)")
@@ -2783,6 +3457,12 @@ class DownloadController:
             )
             self._report_state["validation"] = (
                 "passed" if output_ok else (output_err or "rejected")
+            )
+            self._report_state["checksum_verified"] = bool(
+                output_ok and verify_checksum and expected_hash
+            )
+            self._report_state["structural_verified"] = bool(
+                output_ok and self.config.verify_size and total_size > 0
             )
             if not output_ok:
                 self.last_error = output_err

@@ -75,7 +75,7 @@
 /* `outline: none` above would otherwise hide the only visible keyboard
    focus cue on the select. Restore a clear ring for keyboard users. */
 .sort-wrap select:focus-visible {
-  outline: 2px solid var(--accent-ring, var(--accent));
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -195,7 +195,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.35) 50%, transparent 80%);
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--on-accent) 35%, transparent) 50%, transparent 80%);
   background-size: 200% 100%;
   animation: sheen 1.6s linear infinite;
 }
@@ -211,14 +211,14 @@
   font-weight: 700;
   line-height: 12px;
   letter-spacing: 0.03em;
-  color: #fff;
+  color: var(--text-1);
   /* The label is centred in the *track*, not in the fill, so at 38% it sits on
      the empty part of the bar.  A soft drop shadow was enough on the dark
      theme's track but left white glyphs on the light theme's near-white track
      (about 1.3:1).  A crisp outline fixed the contrast but turned 10px digits
-     to mush; a small dark chip gives every background a predictable backdrop
-     and still fits inside the 14px bar. */
-  background: rgba(15, 23, 42, 0.55);
+     to mush; a small theme-aware chip gives every background a predictable
+     backdrop and still fits inside the 14px bar. */
+  background: color-mix(in srgb, var(--bg-app) 90%, transparent);
   border-radius: 999px;
   padding: 1px 6px;
   font-variant-numeric: tabular-nums;
@@ -861,7 +861,7 @@ body[data-page="downloads"] .ext-pill { height: 46px; }
 }
 .dl-bulk-btn .ico { width: 15px; height: 15px; color: var(--text-2); }
 .dl-bulk-btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border); }
-.dl-bulk-btn:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+.dl-bulk-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .dl-bulk-btn:disabled { opacity: 0.34; cursor: default; }
 
 /* Hide the older docked selection bar: the persistent bulk bar above the

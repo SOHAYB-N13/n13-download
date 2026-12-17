@@ -29,6 +29,12 @@ const API = {
   // ── Event polling ────────────────────────────────────────────────
 
   async pollEvents() { return this._call("poll_events"); },
+  async setEventPush(enabled) {
+    if (!this.available) return null;
+    const api = window.pywebview && window.pywebview.api;
+    if (!api || typeof api.set_event_push !== "function") return null;
+    return this._call("set_event_push", !!enabled);
+  },
   async getDownloads() { return this._call("get_downloads"); },
   async getDownload(id) { return this._call("get_download", id); },
   async getHistory() { return this._call("get_history"); },

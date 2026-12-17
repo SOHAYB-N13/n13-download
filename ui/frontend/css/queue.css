@@ -127,7 +127,7 @@
   transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
 }
 .qk-row:hover { background: var(--bg-hover); }
-.qk-row:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+.qk-row:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 .qk-row.sel { background: var(--accent-soft); border-color: var(--accent-ring); }
 .qk-row.focus { border-color: var(--border-strong); }
 .qk-row.dragging { opacity: 0.45; }

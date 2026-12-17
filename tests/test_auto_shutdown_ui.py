@@ -309,7 +309,7 @@ def render() -> dict:
                 "--user-data-dir=" + str(profile), "--dump-dom",
                 page.as_uri(),
             ],
-            capture_output=True, text=True, timeout=180,
+            capture_output=True, encoding="utf-8", errors="replace", timeout=180,
         )
     finally:
         _remove(page)

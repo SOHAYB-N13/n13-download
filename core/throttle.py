@@ -27,6 +27,10 @@ class BandwidthLimiter:
         self._burst = self._max_rate
         self._tokens = float(self._burst)
         self._last_refill = time.monotonic()
+        self._limit_gen = 0
+        # Set by update_limit() so sleeping consumers wake immediately instead
+        # of finishing an old-rate deadline after the cap changed.
+        self._limit_changed = threading.Event()
 
     @property
     def enabled(self) -> bool:
@@ -37,11 +41,31 @@ class BandwidthLimiter:
         return self._max_rate
 
     def update_limit(self, max_bytes_per_second: int) -> None:
-        """Change the cap at runtime."""
+        """Change the cap at runtime.
+
+        Waiters already sleeping re-evaluate their remaining schedule against
+        the new rate on their next short sleep slice, so raising the cap speeds
+        them up instead of leaving them stuck on the old deadline, and lowering
+        it stretches their remaining wait instead of letting them burst past
+        the new cap.  A disabled cap (0) starts fresh when re-enabled.
+        """
         with self._lock:
-            self._max_rate = max(0, int(max_bytes_per_second))
-            self._burst = self._max_rate or self._burst
-            self._tokens = min(self._tokens, float(self._burst)) if self._burst else self._tokens
+            was_enabled = self._max_rate > 0
+            self._refill_locked()
+            new_rate = max(0, int(max_bytes_per_second))
+            self._max_rate = new_rate
+            if new_rate > 0:
+                self._burst = new_rate
+                if was_enabled:
+                    self._tokens = min(self._tokens, float(self._burst))
+                else:
+                    self._tokens = float(self._burst)
+                    self._last_refill = time.monotonic()
+            else:
+                self._burst = self._max_rate or self._burst
+                self._tokens = float(self._burst)
+            self._limit_gen += 1
+        self._limit_changed.set()
 
     def consume(self, amount: int, should_stop: "Optional[Callable[[], bool]]" = None) -> None:
         """Block until ``amount`` bytes are allowed under the cap.
@@ -65,28 +89,77 @@ class BandwidthLimiter:
             return
 
         deficit = 0.0
-        with self._lock:
-            self._refill_locked()
-            if self._tokens >= amount:
-                # Fast path: bucket has enough tokens — no sleep needed.
+        wait_deadline = 0.0
+        observed_gen = self._limit_gen
+        observed_rate = self._max_rate
+        while True:
+            with self._lock:
+                if self._limit_gen != observed_gen:
+                    # A concurrent cap change arrived before/while we waited:
+                    # re-evaluate against the current rate.  Refill at the new
+                    # rate first so the token balance is current.
+                    self._refill_locked()
+                    observed_gen = self._limit_gen
+                    observed_rate = self._max_rate
+                elif observed_gen != self._limit_gen:  # pragma: no cover
+                    observed_gen = self._limit_gen
+                self._refill_locked()
+                if self._tokens >= amount:
+                    self._tokens -= amount
+                    deficit = 0.0
+                    break
+                # Reserve from the bucket even when it is empty: allowing the
+                # balance to go negative serialises concurrent waiters into
+                # evenly spaced future slots.  The old version dropped the
+                # partial balance and let every waiter return after its own
+                # sleep, which multiplied the effective rate by the number of
+                # download threads (measured ~5x on 4 threads).
+                missing = amount - self._tokens
                 self._tokens -= amount
-            else:
-                # Consume all available tokens; sleep for the remainder.
-                deficit = amount - self._tokens
-                self._tokens = 0.0
-
-        # Sleep outside the lock so other threads can progress concurrently.
-        # Re-check _max_rate in case update_limit() raced after lock release.
-        if deficit > 0 and self._max_rate:
-            remaining = deficit / self._max_rate
-            deadline = time.monotonic() + remaining
+                deficit = missing
+                rate = self._max_rate
+                if rate <= 0:
+                    deficit = 0.0
+                    break
+                wait_deadline = time.monotonic() + missing / rate
+                observed_gen = self._limit_gen
+                observed_rate = rate
+            # Sleep outside the lock so other threads can reserve later slots.
             while True:
-                if should_stop is not None and should_stop():
-                    return
-                left = deadline - time.monotonic()
+                left = wait_deadline - time.monotonic()
                 if left <= 0:
                     return
-                time.sleep(min(0.1, left))
+                if should_stop is not None and should_stop():
+                    # Cancelled/paused before any bytes were written: return
+                    # the reserved allowance so a cancelled worker does not
+                    # leak token debt into healthy downloads.
+                    try:
+                        with self._lock:
+                            self._refill_locked()
+                            if self._burst > 0:
+                                self._tokens = min(
+                                    float(self._burst),
+                                    self._tokens + float(amount),
+                                )
+                    except Exception:
+                        pass
+                    return
+                if self._limit_changed.wait(min(0.05, left)):
+                    self._limit_changed.clear()
+                # Recompute if the cap changed while sleeping.
+                with self._lock:
+                    if self._limit_gen != observed_gen:
+                        now2 = time.monotonic()
+                        remaining = max(0.0, wait_deadline - now2)
+                        new_rate = self._max_rate
+                        if new_rate <= 0:
+                            wait_deadline = now2
+                        elif observed_rate > 0:
+                            wait_deadline = now2 + remaining * (
+                                float(observed_rate) / float(new_rate)
+                            )
+                        observed_gen = self._limit_gen
+                        observed_rate = new_rate
 
     def _refill_locked(self) -> None:
         now = time.monotonic()

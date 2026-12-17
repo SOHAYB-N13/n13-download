@@ -254,6 +254,10 @@ class TaskSnapshot:
     category: str = "General"
     average_speed: float = 0.0
     filename: str = ""
+    # Engine-confirmed final file path (after unique-name/rename handling).
+    # This is authoritative for file operations such as "Open folder"; the
+    # original request directory may predate where the bytes actually landed.
+    resolved_path: str = ""
     started_at: Optional[float] = None
     smart_status: str = ""
     connection_mode: str = ""
@@ -436,7 +440,7 @@ class TaskManager(ProjectAdmissionMixin):
     Events: added | started | progress | updated | finished | removed
     """
 
-    _PROGRESS_EMIT_INTERVAL = 0.12  # seconds between progress events
+    _PROGRESS_EMIT_INTERVAL = 0.05  # seconds between progress events (20 Hz)
 
     def __init__(
         self,
@@ -659,6 +663,7 @@ class TaskManager(ProjectAdmissionMixin):
             category=t.category,
             average_speed=t.average_speed,
             filename=t.filename,
+            resolved_path=t.resolved_path,
             started_at=t.started_at,
             smart_status=t.smart_status,
             connection_mode=t.connection_mode,
@@ -834,9 +839,13 @@ class TaskManager(ProjectAdmissionMixin):
         return result
 
     def _detect_category(self, request: DownloadRequest) -> str:
-        """Auto-assign a category from the request when enabled."""
+        """Auto-assign a category from the request when enabled.
+
+        The catch-all is always Other so every new task has a destination
+        subfolder even when automatic detection is turned off.
+        """
         if self._config is None or not getattr(self._config, "auto_categorize", True):
-            return "General"
+            return "Other"
         from core.analyzer import detect_category
 
         hint = request.label or name_from_url(request.url)

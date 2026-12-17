@@ -6,11 +6,14 @@ pool, optional proxy, HTTP authentication (basic + bearer), and cookies.
 
 Two transports exist:
 
-* :attr:`SessionManager.session` — the download transport.  urllib3 retries
-  connection-level failures with a small backoff and tolerates read stalls.
-* :attr:`SessionManager.probe_session` — the metadata/probe transport.  It
-  retries almost nothing (connect=1, read=0) so a probe can never be
-  multiplied into a multi-minute gate before a download starts.
+* :attr:`SessionManager.session` — the download transport.  Retry ownership
+  belongs to the engine: the urllib3 adapter is configured with no hidden
+  transport retries (``total=connect=read=status=0``) so every attempt is
+  explicit, bounded, observable and counted by the download controller.
+* :attr:`SessionManager.probe_session` — the metadata/probe transport.  It also
+  has no hidden transport retries; the probe's own HEAD -> ranged-GET fallback
+  is explicit and bounded, so a dead-but-accepting server can never multiply a
+  read timeout into a multi-minute gate before a download starts.
 
 A short-TTL DNS cache (60 s) avoids re-resolving the same host for every new
 connection while never pinning changing CDN addresses for long.
@@ -73,7 +76,7 @@ if not getattr(socket, "_n13_dns_cache_installed", False):
     socket.getaddrinfo = _cached_getaddrinfo
     socket._n13_dns_cache_installed = True  # type: ignore[attr-defined]
 
-# Socket buffer sizes — critical for high-BDP connections.
+# Socket buffer sizes - critical for high-BDP connections.
 # Default SO_RCVBUF on most platforms is ~64-256 KB, far too small
 # for high-latency/high-bandwidth links.  We set a 4 MB receive buffer
 # and 512 KB send buffer (kernel doubles the set value on most systems).
@@ -82,6 +85,30 @@ if not getattr(socket, "_n13_dns_cache_installed", False):
 _SO_RCVBUF_DEFAULT = 4 * 1024 * 1024  # 4 MB
 _SO_SNDBUF = 512 * 1024               # 512 KB (send is less critical)
 _IS_WINDOWS = platform.system() == "Windows"
+
+
+def _no_transport_retry():
+    """Return the explicit zero-retry policy used by both transports.
+
+    ``requests`` exposes connection pooling and redirects; retrying transient
+    failures is owned by the download controller/probe so it can release
+    governor and budget slots between attempts, honour Retry-After/origin
+    cooldowns, and expose accurate attempt/error counters.  Letting urllib3
+    retry internally multiplied a stalled read into 3x the timeout on a real
+    throttled server and made the failure unobservable to the controller.
+    """
+    from urllib3.util.retry import Retry
+
+    return Retry(
+        total=0,
+        connect=0,
+        read=0,
+        redirect=0,
+        status=0,
+        other=0,
+        raise_on_status=False,
+        allowed_methods=frozenset({"GET", "HEAD"}),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -159,10 +186,30 @@ class _GuardedSession(requests.Session):
 
     def send(self, request, **kwargs):  # type: ignore[override]
         entry = getattr(self._entry_url, "value", None)
-        if self._block_private and request.url != entry:
-            allowed, reason = check_redirect_target(request.url, block_private=True)
-            if not allowed:
-                raise BlockedURLError(reason, request.url)
+        if request.url != entry:
+            if self._block_private:
+                allowed, reason = check_redirect_target(
+                    request.url, block_private=True
+                )
+                if not allowed:
+                    raise BlockedURLError(reason, request.url)
+            # A redirect must not bypass origin rate-limit protection on the
+            # final destination.  If the hop target is still cooling down,
+            # refuse to send it and carry the remaining wait so the controller
+            # can honour it instead of retrying in a tight loop.
+            try:
+                from core.rate_limit import (
+                    OriginCooldownError,
+                    get_origin_rate_limiter,
+                )
+
+                wait = get_origin_rate_limiter().claim_probe(request.url)
+                if wait > 0.0:
+                    raise OriginCooldownError(request.url, wait)
+            except requests.RequestException:
+                raise
+            except Exception:
+                pass
         return super().send(request, **kwargs)
 
 
@@ -268,21 +315,9 @@ class SessionManager:
 
     @property
     def probe_session(self) -> requests.Session:
-        """Metadata/probe transport: retries almost nothing so a probe can
-        never be multiplied into a multi-minute startup gate."""
+        """Metadata/probe transport with explicit, engine-owned retry policy."""
         if self._probe_session is None:
-            from urllib3.util.retry import Retry
-
-            probe_retry = Retry(
-                total=1,
-                connect=1,
-                read=0,               # never multiply a probe read timeout
-                status=0,
-                raise_on_status=False,
-                backoff_factor=0.1,
-                allowed_methods={"GET", "HEAD"},
-            )
-            self._probe_session = self._build_session(retry=probe_retry)
+            self._probe_session = self._build_session(retry=_no_transport_retry())
         return self._probe_session
 
     def _build_session(self, retry: Optional[object] = None) -> requests.Session:
@@ -315,20 +350,10 @@ class SessionManager:
         pool_conn = config.pool_connections if config else 64
         pool_size = config.pool_maxsize if config else 64
 
-        # Use urllib3's Retry for transient connection-level failures only
-        # (not HTTP errors — those are handled by DownloadController).
-        from urllib3.util.retry import Retry
-
+        # Transport retries are owned by the engine (see _no_transport_retry).
+        # Redirects are followed by requests itself with SSRF checked per hop.
         if retry is None:
-            retry = Retry(
-                total=3,
-                connect=3,
-                read=2,
-                status=0,               # HTTP status retries handled by controller
-                raise_on_status=False,
-                backoff_factor=0.5,
-                allowed_methods={"GET", "HEAD"},
-            )
+            retry = _no_transport_retry()
 
         so_rcvbuf = config.socket_buffer_size if config else 0
         adapter = _OptimisedAdapter(

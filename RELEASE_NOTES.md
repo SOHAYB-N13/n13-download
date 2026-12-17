@@ -1,5 +1,96 @@
 # N13 Download Manager — Release notes
 
+## v1.5.6 — Engine reliability, refreshed Windows experience, EXE + MSI
+
+This Windows release hardens the adaptive download engine, finishes the
+theme-aware Windows visual refresh, and adds a genuine Windows Installer (MSI)
+alongside the existing EXE setup.
+
+### Download engine
+
+- Added latency-aware bounded range planning. On adaptive high-latency,
+  non-conservative transfers of at least 64 MiB, only the final coarse range
+  is split into four contiguous direct-write pieces. The change adds at most
+  three requests and no extra worker, and does not alter base range sizing.
+- Enforced the effective fair-share ceiling during adaptive connection growth.
+- Added a bounded, expiring per-origin 429 cooldown shared by all workers and
+  downloads in the process. `Retry-After` supports delta-seconds and HTTP dates;
+  cancel-aware waiting and staggered recovery avoid a retry stampede. No origin
+  state is persisted to disk.
+- Added small, expiring per-origin capability hints so later downloads can start
+  conservatively after observed server rejection. Profiles never skip range
+  probing, entity checks or integrity verification.
+- Strengthened completion and entity validation: a fully allocated file with
+  missing ranges is not accepted; changing remote size/validators never splice
+  two versions; direct-write resume keeps verified completed ranges.
+- Fixed the single-stream remote-size-change retry path so it clears retained
+  length state and really restarts with the new entity.
+- Fixed **Open folder** for downloaded files and added focused path tests.
+
+### Windows experience
+
+- Refreshed the Windows product/extension icons and added theme-aware window
+  and tray icons for all eight themes.
+- Updated the Windows interface visuals, category navigation and speed display
+  without changing Android, extension permissions or extension messaging.
+- Packaging no longer bundles local machine extension configuration
+  (`token.json`); the build fails if such a file enters the payload.
+
+### Installers
+
+- **EXE:** the existing per-user Inno Setup installer with optional all-users
+  mode and in-place EXE upgrades.
+- **MSI:** a new genuine per-user x64 Windows Installer package built with the
+  official WiX Toolset 6.0.2 from the same validated PyInstaller bundle. It
+  includes Start Menu and `dldm://` registration, native-host registration,
+  normal MSI repair/upgrade/uninstall, and a major-upgrade family for future
+  MSI releases.
+- Both formats carry version **1.5.6.0**, publisher **N13**, the same product
+  name and icon, and preserve `%LOCALAPPDATA%\N13` user data. They are mutually
+  exclusive installation channels; uninstall one before installing the other.
+  The MSI is per-user only and does not add an optional desktop shortcut.
+- Both artifacts are unsigned; SmartScreen may warn until a code-signing
+  certificate is configured.
+
+### Validation
+
+- Controlled engine comparisons used the real `DownloadController` and HTTP
+  transport. Tail-only scheduling reduced the median completion time by 61.23%
+  on the 64 MiB slow-tail scenario and 10.28% on the 128 MiB high-latency capped
+  scenario; the 32 MiB scenario was parity. All 30 accepted-pair downloads and
+  all 90 adverse-network runs matched the expected SHA-512.
+- On the real 1.24 GB video source, **one valid alternating pair** measured
+  858.906 s for isolated HEAD versus 778.453 s for the optimized tree: 9.367%
+  lower completion time and 10.335% higher average throughput, with identical
+  SHA-256. A second optimized trial stalled on two server ranges and was
+  correctly rejected; it is excluded. The single valid pair is a directional
+  observation, **not** a universal or statistically established WAN speed
+  claim. The failed partial state resumed in a fresh N13 process using only
+  the missing ranges and matched the reference SHA-256 and Matroska structure.
+- Final validation: **1,645 passed, 1 skipped, 15 warnings, 68 subtests passed**
+  in the full Python suite; a focused reliability/packaging/UI batch passed
+  **509 tests with 22 subtests**; the initial browser-UI text-decoding issue
+  was fixed and its affected modules then passed. The final isolated full run
+  also verified that the real config, database and WAL hashes were unchanged.
+  Test fixtures now isolate `%LOCALAPPDATA%` so smart-category and other
+  integration tests cannot write the developer's live profile. Installer acceptance used
+  the actual final artifacts: EXE upgrade from v1.5.5, clean EXE install and
+  uninstall, MSI clean install/repair/major-upgrade/uninstall, native window
+  startup and in-app close, mutual-exclusion checks in both directions, and
+  unchanged pre-existing user-data hashes across the installer sequence.
+
+### Install
+
+- **EXE — `N13-Download-Manager-Setup.exe`, 26,245,664 bytes**
+  - SHA-256: `18b6c0e268bbfbdce0ac47b612e374649cf7b3532ed0b33ed340a9bcc553ebb7`
+- **MSI — `N13-Download-Manager-Setup.msi`, 27,009,988 bytes**
+  - SHA-256: `65ec82116e4b0c19bdf49bf5753f068ad4ea63defd237e9af700c838eb4fe6bd`
+- Silent MSI: `msiexec.exe /i N13-Download-Manager-Setup.msi /qn /norestart`
+- Per-file checksum files and `SHA256SUMS.txt` are attached to the release.
+- Supported OS: Windows 10 1809+ or Windows 11, x64. WebView2 is required for
+  the GUI.
+- Previous release: [v1.5.5](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.5).
+
 ## v1.5.5 — faster Chrome extension installation
 
 This release focuses on the automatic Google Chrome extension installation

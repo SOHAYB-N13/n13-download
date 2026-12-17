@@ -234,8 +234,8 @@
 .ctx-item .ico { width: 15px; height: 15px; color: var(--text-2); }
 .ctx-item:hover { background: var(--bg-hover); }
 .ctx-item:hover .ico { color: var(--text-1); }
-.ctx-item.danger { color: #FF7B72; }
-.ctx-item.danger .ico { color: #FF7B72; }
+.ctx-item.danger { color: var(--danger); }
+.ctx-item.danger .ico { color: var(--danger); }
 .ctx-item.danger:hover { background: var(--danger-soft); }
 .ctx-item kbd { margin-left: auto; }
 .ctx-sep { height: 1px; margin: 5px 8px; background: var(--border); }

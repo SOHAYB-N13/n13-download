@@ -233,7 +233,7 @@ body.sidebar-collapsed .side-speed[data-tip]:hover::after { transform: translate
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(4, 7, 11, 0.6);
+  background: var(--overlay);
   backdrop-filter: blur(8px);
   opacity: 0;
   pointer-events: none;

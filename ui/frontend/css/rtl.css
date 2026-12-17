@@ -83,8 +83,9 @@
 [dir="rtl"] .h-actions { text-align: left; }
 [dir="rtl"] .table th { text-align: right; }
 [dir="rtl"] .set-saved { margin-left: 0; margin-right: auto; }
-[dir="rtl"] .stat-spark { /* positioned with inset-inline-end; only mirror the drawing */ transform: translateY(-50%) scaleX(-1); }
-[dir="rtl"] .stat:has(.stat-spark) .stat-info { max-width: calc(100% - 92px); }
+[dir="rtl"] .stat .stat-speed-flow { transform: translateY(-50%); }
+[dir="rtl"] .speed-flow-canvas { transform: scaleX(-1); }
+[dir="rtl"] .stat:has(.stat-speed-flow) .stat-info { max-width: calc(100% - 122px); }
 [dir="rtl"] .ring { /* positioned with margin-inline-start; no override needed */ }
 [dir="rtl"] .switch-track::after { left: auto; right: 2px; }
 [dir="rtl"] .switch input:checked + .switch-track::after { transform: translateX(-18px); }

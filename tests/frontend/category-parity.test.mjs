@@ -65,9 +65,9 @@ const BACKEND = backendTable();
 
 // ── The vocabulary itself ───────────────────────────────────────────────────
 
-test("the backend table parses into the seven categories it documents", () => {
+test("the backend table parses into the six categories it documents", () => {
   assert.deepEqual(Object.keys(BACKEND).sort(),
-    ["Archives", "Documents", "Images", "Music", "Other", "Programs", "Videos"]);
+    ["Archives", "Audio", "Documents", "Images", "Other", "Videos"]);
 });
 
 test("every backend category appears exactly once in the frontend table", () => {
@@ -104,10 +104,10 @@ test("the two views share one display order", () => {
   assert.deepEqual(DownloadsView.CAT_ORDER, Utils.CATEGORY_ORDER);
 });
 
-test("the display order covers every real category, General first", () => {
-  assert.equal(Utils.CATEGORY_ORDER[0], "General");
-  const shown = Utils.CATEGORY_ORDER.filter((c) => c !== "General").sort();
-  assert.deepEqual(shown, Object.keys(BACKEND).sort());
+test("the display order is Images, Videos, Audio, Documents, Archives, Other", () => {
+  assert.deepEqual(Utils.CATEGORY_ORDER,
+    ["Images", "Videos", "Audio", "Documents", "Archives", "Other"]);
+  assert.deepEqual([...Utils.CATEGORY_ORDER].sort(), Object.keys(BACKEND).sort());
   assert.equal(new Set(Utils.CATEGORY_ORDER).size, Utils.CATEGORY_ORDER.length, "duplicate entry");
 });
 
@@ -122,15 +122,13 @@ test("categoryFor matches the backend for every single extension", () => {
   }
 });
 
-test("categoryFor falls back to General, not to a category", () => {
-  // `General` is the backend's "we could not tell" bucket, and it is also the
-  // download root rather than a subfolder — so an unknown file must never be
-  // filed under a real category.
-  assert.equal(Utils.categoryFor("noextension"), "General");
-  assert.equal(Utils.categoryFor("archive.xyzzy"), "General");
-  assert.equal(Utils.categoryFor(""), "General");
-  assert.equal(Utils.categoryFor(null), "General");
-  assert.equal(Utils.categoryFor(undefined), "General");
+test("categoryFor falls back to Other for every unknown or ambiguous name", () => {
+  assert.equal(Utils.categoryFor("noextension"), "Other");
+  assert.equal(Utils.categoryFor("archive.xyzzy"), "Other");
+  assert.equal(Utils.categoryFor(""), "Other");
+  assert.equal(Utils.categoryFor(null), "Other");
+  assert.equal(Utils.categoryFor(undefined), "Other");
+  assert.equal(Utils.categoryFor("setup.exe"), "Other");
 });
 
 test("categoryFor is case-insensitive, like the backend", () => {
@@ -152,9 +150,37 @@ test("the regressions that motivated this file stay fixed", () => {
 
 test("every category categoryFor can return is offered as a chip", () => {
   const reachable = new Set(Object.values(BACKEND).map((exts) => Utils.categoryFor(`f.${exts[0]}`)));
-  reachable.add("General");
+  reachable.add(Utils.categoryFor("unknown.xyzzy"));
   for (const cat of reachable) {
     assert.ok(Utils.CATEGORY_ORDER.includes(cat),
       `categoryFor can return "${cat}" but the dialog has no chip for it`);
   }
+});
+
+test("every requested example extension is classified into its category", () => {
+  const examples = {
+    Images: ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "tiff", "ico"],
+    Videos: ["mp4", "mkv", "avi", "mov", "webm", "m4v"],
+    Audio: ["mp3", "wav", "flac", "aac", "ogg", "m4a"],
+    Documents: ["pdf", "docx", "doc", "xlsx", "xls", "pptx", "ppt", "txt", "rtf", "epub"],
+    Archives: ["zip", "rar", "7z", "tar", "gz", "bz2", "xz"],
+  };
+  for (const [cat, exts] of Object.entries(examples)) {
+    for (const ext of exts) {
+      assert.equal(Utils.categoryFor(`download.${ext}`), cat, `.${ext} should be ${cat}`);
+    }
+  }
+  for (const name of ["setup.exe", "installer.msi", "data.unknown", "no-extension"]) {
+    assert.equal(Utils.categoryFor(name), "Other", `${name} should be Other`);
+  }
+});
+
+test("legacy stored categories map onto the current navigation vocabulary", () => {
+  assert.equal(Utils.navCategory("Music"), "Audio");
+  assert.equal(Utils.navCategory("Programs"), "Other");
+  assert.equal(Utils.navCategory("General"), "Other");
+  assert.equal(Utils.navCategory("Images"), "Images");
+  assert.equal(Utils.navCategory("custom-category"), "Other");
+  assert.equal(Utils.categoryKey("Audio"), "Music");
+  assert.equal(Utils.categoryKey("Music"), "Music");
 });

@@ -406,16 +406,20 @@ _fieldHtml(f, s, ctx) {
       <button class="chip" data-preset-bps="0">${I18N.t("setopt.unlimited", "Unlimited")}</button>
     </div>`;
   } else if (f.type === "catdirs") {
-    const cats = ["General", "Videos", "Music", "Images", "Documents", "Archives", "Programs", "Other"];
+    const cats = ["Images", "Videos", "Audio", "Documents", "Archives", "Other"];
+    const legacy = { Audio: "Music", Other: "Programs" };
     const dirs = s.category_dirs || {};
     const catPlaceholder = I18N.t("set.category_dirs.placeholder", "Default folder");
     ctl = `<div class="catdirs">
-      ${cats.map((c) => `
+      ${cats.map((c) => {
+        const current = dirs[c] || (legacy[c] ? dirs[legacy[c]] : "") || "";
+        return `
         <div class="catdir-row">
-          <span class="catdir-name">${Utils.escapeHtml(I18N.t("category." + c, c))}</span>
-          <input class="input mono" data-catdir="${c}" value="${Utils.escapeHtml(dirs[c] || "")}" placeholder="${Utils.escapeHtml(catPlaceholder)}">
+          <span class="catdir-name">${Utils.escapeHtml(Utils.categoryLabel(c))}</span>
+          <input class="input mono" data-catdir="${c}" value="${Utils.escapeHtml(current)}" placeholder="${Utils.escapeHtml(catPlaceholder)}">
           <button class="icon-btn btn-xs" data-catdir-browse="${c}" data-tip="${I18N.t("dlg.browse", "Browse")}" aria-label="${I18N.t("dlg.browse", "Browse")}">${Utils.icon("folder", 13)}</button>
-        </div>`).join("")}
+        </div>`;
+      }).join("")}
     </div>`;
   } else if (f.type === "catexts") {
     // With no custom extensions the stored value is `{}`, and printing that
@@ -699,10 +703,16 @@ _wireSettings(container, s) {
   // Category directory editor.
   const catdirInputs = Utils.$qa("input[data-catdir]", container);
   const saveCatDirs = () => {
-    const dirs = {};
+    // Preserve any unrelated/custom overrides and migrate the legacy
+    // Music/Programs keys into the current Audio/Other rows on save.
+    const dirs = { ...((this.state.settings && this.state.settings.category_dirs) || {}) };
     catdirInputs.forEach((i) => {
+      const c = i.dataset.catdir;
       const v = i.value.trim();
-      if (v) dirs[i.dataset.catdir] = v;
+      if (v) dirs[c] = v;
+      else delete dirs[c];
+      const legacy = c === "Audio" ? "Music" : (c === "Other" ? "Programs" : "");
+      if (legacy) delete dirs[legacy];
     });
     scheduleSave({ category_dirs: dirs }, "categories");
   };
@@ -828,7 +838,7 @@ async _initRulesManager(container) {
         <label class="switch"><input type="checkbox" data-ren="${Utils.escapeHtml(r.id)}" ${r.enabled === false ? "" : "checked"}><span class="switch-track"></span></label>
         <div class="rule-main">
           <div class="rule-name">${Utils.escapeHtml(r.name)}</div>
-          <div class="rule-sub">${Utils.escapeHtml((r.conditions || []).map((c) => I18N.t("rules.condition_fields." + c.field, c.field.replace(/_/g, " ")) + "=" + c.value).join(" & ") || I18N.t("rules.no_conditions", "no conditions"))}${r.category ? " · " + Utils.escapeHtml(I18N.t("category." + r.category, r.category)) : ""}</div>
+          <div class="rule-sub">${Utils.escapeHtml((r.conditions || []).map((c) => I18N.t("rules.condition_fields." + c.field, c.field.replace(/_/g, " ")) + "=" + c.value).join(" & ") || I18N.t("rules.no_conditions", "no conditions"))}${r.category ? " · " + Utils.escapeHtml(Utils.categoryLabel(r.category)) : ""}</div>
         </div>
         <span class="rule-pri">P${r.priority}</span>
         <div class="rule-ops">
@@ -894,7 +904,7 @@ async _initRulesManager(container) {
       }
       const a = res.actions || {};
       Components.toast(I18N.t("toast.rule_matched", "Rule matched") + ": " + (res.rule?.name || "?"),
-        `${I18N.t("rules.category", "Category")}: ${I18N.t("category." + (a.category || "General"), a.category || I18N.t("rules.default", "default"))} · ${I18N.t("rules.folder", "Folder")}: ${a.folder || I18N.t("rules.default", "default")} · ${I18N.t("rules.priority", "Priority")}: ${a.priority} · ${I18N.t("rules.connection_mode", "Conn")}: ${I18N.t("setopt." + (a.connection_mode || "inherit"), a.connection_mode || I18N.t("setopt.inherit", "inherit"))}`,
+        `${I18N.t("rules.category", "Category")}: ${a.category ? Utils.categoryLabel(a.category) : I18N.t("rules.default", "default")} · ${I18N.t("rules.folder", "Folder")}: ${a.folder || I18N.t("rules.default", "default")} · ${I18N.t("rules.priority", "Priority")}: ${a.priority} · ${I18N.t("rules.connection_mode", "Conn")}: ${I18N.t("setopt." + (a.connection_mode || "inherit"), a.connection_mode || I18N.t("setopt.inherit", "inherit"))}`,
         "success", 6000);
     });
   });

@@ -306,8 +306,29 @@ function InitializeSetup(): Boolean;
 var
   MsgResult: Integer;
   ErrorCode: Integer;
+  InstallChannel: String;
 begin
   Result := True;
+
+  { The MSI package is an alternative installation channel, not a side-by-side
+    edition.  It records its ownership below HKCU; block a duplicate EXE
+    install over it.  The MSI itself similarly blocks while this Inno
+    uninstall registration exists.  User data lives outside both packages. }
+  if RegQueryStringValue(HKCU, 'Software\N13\DownloadManagerInstalled',
+       'InstallChannel', InstallChannel) and
+     (CompareText(InstallChannel, 'MSI') = 0) then
+  begin
+    if WizardSilent then
+      Log('N13: MSI installation detected; EXE setup cannot install alongside it.')
+    else
+      MsgBox(
+        'N13 Download Manager was installed with the MSI package.' + #13#10 +
+        'Uninstall it from Installed Apps, then run this EXE setup again.' + #13#10 +
+        'Only one installer format may be installed at a time.',
+        mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
 
   { Capture the previous registration BEFORE anything rewrites it. }
   if not RegQueryStringValue(HKCU, ProtocolCommandKey, '', InitialProtocolCommand) then

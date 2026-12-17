@@ -23,13 +23,29 @@ const DownloadsView = {
    * that is not listed here still renders (it is appended, sorted) — that is how
    * a legacy task stored under an older name keeps working.
    */
-  // Display order for the category strip.  Kept as a literal (rather than
-  // read from `Utils.CATEGORY_ORDER`) so this module still loads on its own in
-  // tests; `tests/frontend/category-parity.test.mjs` asserts the two lists —
-  // and the backend's extension table — all agree, so the copy cannot drift.
-  CAT_ORDER: ["General", "Archives", "Videos", "Music", "Documents", "Programs", "Images", "Other"],
+  // Display order for the category navigation.  Kept as a literal (rather
+  // than read from `Utils.CATEGORY_ORDER`) so this module still loads on its
+  // own in tests; `tests/frontend/category-parity.test.mjs` asserts the two
+  // lists - and the backend's extension table - all agree, so the copy cannot
+  // drift.
+  CAT_ORDER: ["Images", "Videos", "Audio", "Documents", "Archives", "Other"],
 
   taskArray(app) { return Object.values(app.state.downloads); },
+
+  /**
+   * The navigation category a task belongs to.  Legacy rows ("Music",
+   * "Programs", "General") are mapped for display/filtering only; the stored
+   * category and the task's original directory are untouched.
+   */
+  taskCategory(task) {
+    const raw = (task && task.category) || "Other";
+    if (typeof Utils !== "undefined" && typeof Utils.navCategory === "function") {
+      return Utils.navCategory(raw);
+    }
+    if (raw === "Music") return "Audio";
+    if (raw === "Programs" || raw === "General") return "Other";
+    return this.CAT_ORDER.includes(raw) ? raw : "Other";
+  },
 
   /**
    * Hide chrome that only operates on list rows while the app-wide list is
@@ -98,10 +114,10 @@ const DownloadsView = {
         Utils.hostOf(t.url).includes(search));
     }
 
-    // Category view.  Tasks with no category are treated as "General", which
-    // is exactly what the backend defaults them to.
+    // Category view.  Legacy categories map onto the current navigation
+    // vocabulary; unknown/empty values are part of Other.
     if (app.state.catFilter !== "all") {
-      list = list.filter((t) => (t.category || "General") === app.state.catFilter);
+      list = list.filter((t) => this.taskCategory(t) === app.state.catFilter);
     }
 
     const key = {
@@ -167,7 +183,6 @@ const DownloadsView = {
       return;
     }
     app.state.listSig = sig;
-    this.renderCatStrip(app);
     // The tab row shows a live count per group and a state dot, so it is
     // repainted with the list rather than only when a group itself changes.
     if (typeof Groups !== "undefined") Groups.paint();
@@ -283,7 +298,7 @@ const DownloadsView = {
     const all = this.groupTasks(app);
     const counts = new Map();
     all.forEach((t) => {
-      const c = t.category || "General";
+      const c = this.taskCategory(t);
       counts.set(c, (counts.get(c) || 0) + 1);
     });
 
@@ -311,9 +326,12 @@ const DownloadsView = {
         + `<span class="cat-t">${Utils.escapeHtml(label)}</span><span class="cat-n">${n}</span></button>`;
     };
 
+    const label = (c) => (typeof Utils !== "undefined" && typeof Utils.categoryLabel === "function")
+      ? Utils.categoryLabel(c)
+      : I18N.t("category." + c, c);
     strip.innerHTML =
       chip("all", I18N.t("cat.all", "All categories"), all.length) +
-      ordered.map((c) => chip(c, I18N.t("category." + c, c), counts.get(c))).join("");
+      ordered.map((c) => chip(c, label(c), counts.get(c))).join("");
     strip.hidden = false;
 
     Utils.$qa(".cat-chip", strip).forEach((el) => {
@@ -324,6 +342,8 @@ const DownloadsView = {
   setCatFilter(app, cat) {
     app.state.catFilter = cat || "all";
     app.state.listSig = "";
+    if (typeof app._clearSelection === "function") app._clearSelection();
+    if (typeof Nav !== "undefined" && typeof Nav.syncActive === "function") Nav.syncActive(app);
     app._renderDownloads(true);
   },
 
@@ -371,6 +391,8 @@ const DownloadsView = {
     Utils.syncChipGroup("#filterChips .chip", Utils.$q('#filterChips [data-filter="all"]'));
     const search = Utils.$id("globalSearch");
     if (search) search.value = "";
+    if (typeof app._clearSelection === "function") app._clearSelection();
+    if (typeof Nav !== "undefined" && typeof Nav.syncActive === "function") Nav.syncActive(app);
     app.state.listSig = "";
     app._renderDownloads(true);
   },
@@ -447,16 +469,41 @@ const DownloadsView = {
   },
 
   updateBadge(app) {
-    const activeStates = ["Downloading", "Analyzing", "Starting", "Merging", "Verifying", "Queued"];
-    const n = this.taskArray(app).filter((t) => activeStates.includes(t.state)).length;
-    const badge = Utils.$id("navBadge");
-    badge.textContent = n;
-    badge.hidden = n === 0;
+    this.updateCategoryBadges(app);
+  },
+
+  /** Paint the file count on every sidebar category destination. */
+  updateCategoryBadges(app, tasks) {
+    const all = tasks || this.groupTasks(app);
+    const counts = { all: all.length };
+    for (const cat of this.CAT_ORDER) counts[cat] = 0;
+    for (const t of all) {
+      const c = this.taskCategory(t);
+      if (Object.prototype.hasOwnProperty.call(counts, c)) counts[c] += 1;
+    }
+    const nodes = (typeof Utils !== "undefined" && Utils.$qa) ? Utils.$qa("[data-cat-count]") : [];
+    nodes.forEach((el) => {
+      const n = counts[el.dataset.catCount] || 0;
+      el.textContent = String(n);
+      el.hidden = n === 0;
+    });
+    const badge = Utils.$id ? Utils.$id("navBadge") : null;
+    if (badge) {
+      const n = counts.all;
+      badge.textContent = String(n);
+      badge.hidden = n === 0;
+    }
   },
 
   updateCounts(app) {
-    // Group-scoped, so the chip numbers always match the rows on screen.
-    const all = this.groupTasks(app);
+    // Category- and group-scoped, so the summary cards and filter counts
+    // always describe the rows the active category can show.
+    const groupAll = this.groupTasks(app);
+    const cat = app.state.catFilter || "all";
+    const all = cat === "all"
+      ? groupAll
+      : groupAll.filter((t) => this.taskCategory(t) === cat);
+    this.updateCategoryBadges(app, groupAll);
     const count = (states) => all.filter((t) => states.includes(t.state)).length;
     const set = (f, v) => { const el = Utils.$q(`#filterChips [data-filter="${f}"] .chip-n`); if (el) el.textContent = v; };
     const counts = {

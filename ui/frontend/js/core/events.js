@@ -26,18 +26,60 @@ const Events = {
   },
 
   /**
-   * Long-running poll loop.  One poll every 200ms; errors are swallowed so a
-   * hiccup in the bridge never kills the loop (matches the original code).
+   * Long-running poll loop.  Errors are swallowed so a hiccup in the bridge
+   * never kills the loop.  While a transfer is running we poll at 100 ms so
+   * the engineer's ~120 ms progress events reach the speed visualization at
+   * full rate; idle/unrelated screens keep the original 200 ms cadence.
    */
+  _pushActive: false,
+
+  pollDelay(app) {
+    const tasks = app && app.state && app.state.downloads;
+    if (tasks) {
+      for (const id in tasks) {
+        const t = tasks[id];
+        if (t && t.state === "Downloading") return this._pushActive ? 200 : 100;
+      }
+    }
+    return 200;
+  },
+
   startPolling(app) {
+    this._pushActive = false;
+    if (typeof window !== "undefined") {
+      // Native push handler: the Python bridge calls this directly as soon
+      // as a task event is emitted, eliminating the polling wait entirely.
+      window.N13Events = {
+        push: (evt) => {
+          try {
+            if (evt) Events.handleEvent(app, evt);
+            return true;
+          } catch (e) {
+            return false;
+          }
+        },
+      };
+    }
+    try {
+      if (typeof API.setEventPush === "function") {
+        Promise.resolve(API.setEventPush(true)).then((res) => {
+          if (res && (res.ok === true || res.enabled === true)) {
+            Events._pushActive = true;
+          }
+        }).catch(() => {});
+      }
+    } catch {}
+
     const poll = async () => {
       try {
         const events = await API.pollEvents();
         if (events && events.length) {
-          requestAnimationFrame(() => events.forEach((evt) => app._handleEvent(evt)));
+          // Dispatch synchronously on arrival; the animation loop renders on
+          // the next frame.  No extra requestAnimationFrame deferral here.
+          events.forEach((evt) => app._handleEvent(evt));
         }
       } catch {}
-      setTimeout(poll, 200);
+      setTimeout(poll, this.pollDelay(app));
     };
     poll();
   },

@@ -229,10 +229,10 @@
   border: 1px solid transparent;
 }
 
-.grp-chip-ok    { background: var(--success-soft); color: var(--success); border-color: rgba(34,197,94,0.28); }
+.grp-chip-ok    { background: var(--success-soft); color: var(--success); border-color: color-mix(in srgb, var(--success) 28%, transparent); }
 .grp-chip-bad   { background: var(--danger-soft);  color: var(--danger);  border-color: color-mix(in srgb, var(--danger) 28%, transparent); }
-.grp-chip-warn  { background: var(--warning-soft); color: var(--warning); border-color: rgba(245,158,11,0.28); }
-.grp-chip-info  { background: var(--info-soft);    color: var(--info);    border-color: rgba(56,189,248,0.28); }
+.grp-chip-warn  { background: var(--warning-soft); color: var(--warning); border-color: color-mix(in srgb, var(--warning) 28%, transparent); }
+.grp-chip-info  { background: var(--info-soft);    color: var(--info);    border-color: color-mix(in srgb, var(--info) 28%, transparent); }
 .grp-chip-muted { background: var(--bg-active);    color: var(--text-3);  border-color: var(--border); }
 
 .grp-reason { font-size: 11.5px; color: var(--text-3); }
@@ -260,7 +260,7 @@
 
 .grp-field textarea { resize: vertical; }
 .grp-field input:focus,
-.grp-form select:focus { outline: none; border-color: var(--accent-ring); }
+.grp-form select:focus { outline: none; border-color: var(--accent-text); }
 .grp-field input:disabled { opacity: 0.5; }
 
 .grp-row { display: flex; gap: 8px; align-items: center; }

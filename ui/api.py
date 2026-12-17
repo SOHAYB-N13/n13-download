@@ -108,6 +108,14 @@ class Api(ProjectsApiMixin):
         self._config = config
         self._session = session
         self._event_queue: queue.Queue[Dict[str, Any]] = queue.Queue()
+        # Native task-event push: when the WebView enables it, task events are
+        # delivered straight into window.N13Events.push() instead of waiting
+        # for the frontend's poll_events cycle.  A single dispatcher thread
+        # serialises evaluate_js calls and falls back to the queue on failure.
+        self._event_push_enabled: bool = False
+        self._event_push_queue: queue.Queue[Optional[Dict[str, Any]]] = queue.Queue()
+        self._event_push_thread: Optional[threading.Thread] = None
+        self._event_push_lock = threading.Lock()
         self._window = None
         self._live_server = None
         self._updater = UpdateController(config)
@@ -317,12 +325,46 @@ class Api(ProjectsApiMixin):
             window.events.maximized += self._on_win_maximized
             window.events.restored += self._on_win_restored
             window.events.minimized += self._on_win_minimized
+            # The native WinForms handle only exists once the GUI loop starts;
+            # once it is shown, apply the saved theme's window/taskbar icon.
+            window.events.shown += self._on_window_shown
             # Fires before the window closes (title-bar X, Alt+F4, OS close).
             # Cleanup happens BEFORE the window is destroyed.
             window.events.closing += self._on_closing
         except Exception:
             pass
         self._start_tray()
+        self._apply_theme_icon(self._prefs_theme())
+
+    def _prefs_theme(self) -> str:
+        prefs = self._load_ui_prefs()
+        try:
+            from core.app_icons import normalize_theme
+            return normalize_theme(prefs.get("theme", "crimson"))
+        except Exception:
+            return "crimson"
+
+    def _apply_theme_icon(self, theme: Optional[str] = None) -> None:
+        """Apply the active theme to runtime-supported native icon surfaces."""
+        try:
+            from core.app_icons import apply_window_icon, normalize_theme
+            ident = normalize_theme(theme if theme is not None else self._prefs_theme())
+        except Exception:
+            return
+        if self._window is not None:
+            try:
+                apply_window_icon(self._window, ident)
+            except Exception:
+                pass
+        tray = getattr(self, "_tray", None)
+        if tray is not None:
+            try:
+                tray.set_theme(ident)
+            except Exception:
+                pass
+
+    def _on_window_shown(self) -> None:
+        self._apply_theme_icon(self._prefs_theme())
 
     def _on_win_minimized(self) -> None:
         if getattr(self._config, "minimize_to_tray", True) and self._window:
@@ -431,11 +473,15 @@ class Api(ProjectsApiMixin):
     def _on_task_event(self, event: str, snapshot: TaskSnapshot) -> None:
         if event == "finished" and snapshot.state == TaskState.COMPLETED:
             self._session_downloaded += max(snapshot.completed, snapshot.total, 0)
-        self._event_queue.put_nowait({
+        payload = {
             "type": "task",
             "event": event,
             "task": snapshot.to_dict(),
-        })
+        }
+        if self._event_push_enabled and self._window is not None:
+            self._push_task_event(payload)
+        else:
+            self._event_queue.put_nowait(payload)
         self._maybe_notify(event, snapshot)
         # A project's completion action is evaluated in this same pipeline, so it
         # sees every task outcome exactly once and cannot race a separate watcher.
@@ -559,6 +605,72 @@ class Api(ProjectsApiMixin):
                 break
         return events
 
+    def set_event_push(self, enabled: bool = True) -> Dict[str, Any]:
+        """Enable/disable direct task-event push to the WebView.
+
+        When enabled, task events bypass poll_events and are dispatched
+        immediately through ``window.N13Events.push(payload)``.  Non-task
+        events continue to use the queue/poll path.
+        """
+        self._event_push_enabled = bool(enabled)
+        if self._event_push_enabled:
+            self._ensure_event_push_thread()
+        return {"ok": True, "enabled": self._event_push_enabled}
+
+    def _ensure_event_push_thread(self) -> None:
+        with self._event_push_lock:
+            t = self._event_push_thread
+            if t is not None and t.is_alive():
+                return
+            t = threading.Thread(
+                target=self._event_push_loop,
+                name="n13-event-push",
+                daemon=True,
+            )
+            self._event_push_thread = t
+            t.start()
+
+    def _push_task_event(self, payload: Dict[str, Any]) -> None:
+        if not self._event_push_enabled or self._window is None:
+            self._event_queue.put_nowait(payload)
+            return
+        try:
+            self._event_push_queue.put_nowait(payload)
+            self._ensure_event_push_thread()
+        except Exception:
+            self._event_queue.put_nowait(payload)
+
+    def _event_push_loop(self) -> None:
+        while True:
+            try:
+                payload = self._event_push_queue.get(timeout=0.5)
+            except queue.Empty:
+                if not self._event_push_enabled:
+                    return
+                continue
+            if payload is None:
+                return
+            if not self._event_push_enabled:
+                self._event_queue.put_nowait(payload)
+                continue
+            delivered = False
+            try:
+                window = self._window
+                if window is not None and hasattr(window, "evaluate_js"):
+                    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                    script = (
+                        "(function(evt){try{"
+                        "if(!window.N13Events||typeof window.N13Events.push!=='function')return false;"
+                        "window.N13Events.push(evt);return true;"
+                        "}catch(e){return false;}})(%s)" % encoded
+                    )
+                    delivered = window.evaluate_js(script) is True
+            except Exception:
+                delivered = False
+            if not delivered:
+                # Never lose an event if the WebView is unavailable/closing.
+                self._event_queue.put_nowait(payload)
+
     def get_downloads(self) -> List[Dict[str, Any]]:
         return [s.to_dict() for s in self._manager.snapshots()]
 
@@ -578,10 +690,15 @@ class Api(ProjectsApiMixin):
     # ── Download actions ──────────────────────────────────────────
 
     def _category_for_hint(self, hint: str, content_type: str = "") -> str:
-        """Auto-detect a category from a filename/URL hint when enabled."""
+        """Auto-detect a category from filename/URL + MIME when enabled.
+
+        When automatic detection is disabled the download is still classified
+        into the catch-all "Other" category so the new category subfolder rule
+        and navigation remain consistent.
+        """
         from core.analyzer import detect_category
         if not getattr(self._config, "auto_categorize", True):
-            return "General"
+            return "Other"
         ext_map = getattr(self._config, "category_extensions", None) or {}
         return detect_category(hint, content_type, ext_map=ext_map)
 
@@ -624,8 +741,9 @@ class Api(ProjectsApiMixin):
         rule = self._rules.evaluate(url or "", filename or "", int(size or 0), content_type or "")
         if rule is None:
             return None
+        from core.analyzer import normalize_category
         return {
-            "category": rule.category or "",
+            "category": normalize_category(rule.category) if rule.category else "",
             "folder": rule.folder or "",
             "priority": rule.priority_value,
             "connection_mode": rule.connection_mode or "",
@@ -676,17 +794,25 @@ class Api(ProjectsApiMixin):
         # A project's destination is a *default*, not an override: an explicit
         # directory, or one a download rule supplied, still wins.  "Add to
         # project" must never silently redirect a download the user pointed at a
-        # specific folder.
-        if not directory and project_id:
-            directory = self.project_directory(project_id)
+        # specific folder.  The project folder is still the base for automatic
+        # category subfolders, exactly like the global download folder.
+        explicit_directory = directory
+        project_base = ""
+        if not explicit_directory and project_id:
+            project_base = self.project_directory(project_id)
         if rule:
             # Rules fill in only what the user has NOT explicitly chosen.
             if not category and rule["category"]:
                 category = rule["category"]
-            if not directory and rule["folder"]:
-                directory = rule["folder"]
-        cat = category or self._category_for_hint(hint)
-        resolved = self._resolve_directory(directory, cat, hint)
+            if not explicit_directory and not project_base and rule["folder"]:
+                explicit_directory = rule["folder"]
+        cat = category or self._category_for_hint(hint, content_type)
+        if explicit_directory:
+            resolved = explicit_directory
+        elif project_base:
+            resolved = self._config.resolve_category_dir(cat, project_base) or project_base
+        else:
+            resolved = self._resolve_directory("", cat, hint)
         if resolve_conflict == "replace":
             self._delete_destination_file(resolved, label or "")
         final_label = label
@@ -773,8 +899,10 @@ class Api(ProjectsApiMixin):
 
         project_id = self._valid_project_id(project_id)
         policy = getattr(self._config, "duplicate_policy", "ask")
-        if not directory and project_id:
-            directory = self.project_directory(project_id)
+        explicit_directory = directory
+        project_base = ""
+        if not explicit_directory and project_id:
+            project_base = self.project_directory(project_id)
         # "rename" must also bypass the same-URL dedupe: the user explicitly
         # asked for another file, and we just gave it a unique name.
         allow_duplicate = policy in ("allow", "rename")
@@ -789,9 +917,14 @@ class Api(ProjectsApiMixin):
             cat = self._category_for_hint(u)
             if rule and rule["category"]:
                 cat = rule["category"]
-            resolved = self._resolve_directory(directory, cat, u)
-            if rule and rule["folder"] and not directory:
-                resolved = rule["folder"]
+            if explicit_directory:
+                resolved = explicit_directory
+            elif project_base:
+                resolved = self._config.resolve_category_dir(cat, project_base) or project_base
+            else:
+                resolved = self._resolve_directory("", cat, u)
+                if rule and rule["folder"]:
+                    resolved = rule["folder"]
             if policy == "replace":
                 self._delete_destination_file(resolved, name_from_url(u))
             label = name_from_url(u)
@@ -1021,10 +1154,55 @@ class Api(ProjectsApiMixin):
         self._manager.start_task(task_id)
         return self._publish_queue_status()
 
+    @staticmethod
+    def _task_file_path(snap) -> str:
+        """Return the task's authoritative file path, or "" when unknown.
+
+        ``resolved_path`` is recorded by the engine after unique-name handling
+        and follows completed-task renames.  Fall back to the request metadata
+        only for older records that predate that persisted path.
+        """
+        resolved = str(getattr(snap, "resolved_path", "") or "").strip()
+        if resolved:
+            return resolved
+        directory = str(getattr(snap.request, "directory", "") or "").strip()
+        name = str(
+            getattr(snap, "filename", "")
+            or getattr(snap.request, "name", "")
+            or ""
+        ).strip()
+        if directory and name:
+            return os.path.join(directory, name)
+        return ""
+
     def open_folder(self, task_id: str) -> None:
+        """Reveal this download's actual final file in its containing folder.
+
+        The task's recorded destination is authoritative: never substitute the
+        configured default download directory.  A missing file still opens its
+        recorded parent directory when that directory exists; an inaccessible
+        or unknown path is a silent no-op rather than an exception.
+        """
         snap = self._manager.get(task_id)
-        if snap and os.path.isdir(snap.request.directory):
-            subprocess.Popen(["explorer", snap.request.directory])
+        if not snap:
+            return
+        raw_path = self._task_file_path(snap)
+        if not raw_path:
+            return
+        try:
+            path = os.path.abspath(raw_path)
+            directory = os.path.dirname(path)
+            if not directory or not os.path.isdir(directory):
+                return
+            if os.path.isfile(path):
+                # Windows Explorer's /select switch uses the destination path
+                # as a single argument so spaces and non-ASCII names survive;
+                # subprocess quotes the argument when needed.
+                subprocess.Popen(["explorer", f"/select,{path}"])
+            else:
+                subprocess.Popen(["explorer", directory])
+        except OSError:
+            pass
 
     def open_file(self, task_id: str) -> bool:
         """Open the downloaded file with its default application."""
@@ -1309,6 +1487,8 @@ class Api(ProjectsApiMixin):
             "size_display": human_size(a.total_size) if a.total_size else "",
             "range": bool(a.supports_range),
             "filename": a.filename or "",
+            "content_type": a.content_type or "",
+            "category": self._category_for_hint(a.filename or "", a.content_type or "") if a.ok else "",
             "error": a.error or "",
             "normalized": url,
         }
@@ -1328,6 +1508,9 @@ class Api(ProjectsApiMixin):
         result = a.to_dict()
         result["normalized"] = url
         result["size_display"] = human_size(a.total_size) if a.total_size else ""
+        result["category"] = (
+            self._category_for_hint(a.filename or "", a.content_type or "") if a.ok else ""
+        )
         return result
 
     # ── Settings ──────────────────────────────────────────────────
@@ -1496,6 +1679,8 @@ class Api(ProjectsApiMixin):
         existing = self._load_ui_prefs()
         existing.update({k: prefs[k] for k in ("theme", "accent") if k in prefs})
         self._save_ui_prefs(existing)
+        if "theme" in prefs:
+            self._apply_theme_icon(existing.get("theme"))
 
     # ── Updates ───────────────────────────────────────────────────
 
@@ -1988,6 +2173,11 @@ class Api(ProjectsApiMixin):
         if getattr(self, "_shutdown_done", False):
             return
         self._shutdown_done = True
+        try:
+            self._event_push_enabled = False
+            self._event_push_queue.put_nowait(None)
+        except Exception:
+            pass
         # Cancel any pending auto shutdown first: once N13 has exited it can no
         # longer re-validate eligibility, and the safe failure mode is always
         # "the machine stays on".

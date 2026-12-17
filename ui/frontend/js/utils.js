@@ -239,37 +239,66 @@ const Utils = {
   // recorded as "Archives" in History.  `tests/frontend/category-parity.test.mjs`
   // pins this table against the Python one, so the two cannot drift apart.
 
-  CATEGORY_ORDER: ["General", "Archives", "Videos", "Music", "Documents", "Programs", "Images", "Other"],
+  CATEGORY_ORDER: ["Images", "Videos", "Audio", "Documents", "Archives", "Other"],
+
+  // Legacy stored categories are mapped for navigation/display only; the
+  // database rows and existing file paths are never rewritten.
+  CATEGORY_ALIASES: { Music: "Audio", Programs: "Other", General: "Other" },
 
   CATEGORY_EXTENSIONS: {
-    Videos: ["mp4", "mkv", "avi", "mov", "webm", "flv", "m4v", "ts",
+    Images: ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "tiff",
+             "ico", "heic", "avif", "jfif"],
+    Videos: ["mp4", "mkv", "avi", "mov", "webm", "m4v", "flv", "ts",
              "mpeg", "mpg", "3gp", "wmv", "m2ts"],
-    Music: ["mp3", "flac", "wav", "ogg", "m4a", "aac", "opus", "wma", "mid"],
-    Images: ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "ico",
-             "tiff", "heic", "avif", "jfif"],
-    Documents: ["pdf", "doc", "docx", "txt", "rtf", "odt", "xls", "xlsx",
-                "ppt", "pptx", "csv", "md", "epub", "odp", "ods"],
+    Audio: ["mp3", "wav", "flac", "aac", "ogg", "m4a", "opus", "wma", "mid"],
+    Documents: ["pdf", "docx", "doc", "xlsx", "xls", "pptx", "ppt", "txt",
+                "rtf", "epub", "odt", "csv", "md", "odp", "ods"],
     Archives: ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso",
                "tgz", "tbz2", "cab", "zst"],
-    Programs: ["exe", "msi", "apk", "dmg", "deb", "rpm", "jar", "pkg",
-               "appimage", "bat", "sh"],
-    Other: ["bin", "dat", "db", "dll", "so", "dylib", "img", "part", "torrent"],
+    Other: ["exe", "msi", "apk", "dmg", "deb", "rpm", "jar", "pkg",
+            "appimage", "bat", "sh", "bin", "dat", "db", "dll", "so",
+            "dylib", "img", "part", "torrent"],
   },
 
   /**
    * The category a filename belongs to, using the backend's own rules.
    *
-   * Returns "General" for anything unrecognised — which is also the fallback
-   * `detect_category()` uses when neither the extension nor the content type
-   * identifies a file.
+   * Returns "Other" for anything unrecognised - the backend's detect_category
+   * also uses "Other" as its explicit catch-all for unknown files.
    */
   categoryFor(name) {
     const ext = String(name || "").split(".").pop()?.toLowerCase() || "";
-    if (!name || !ext || ext === String(name).toLowerCase()) return "General";
+    if (!name || !ext || ext === String(name).toLowerCase()) return "Other";
     for (const [cat, exts] of Object.entries(this.CATEGORY_EXTENSIONS)) {
       if (exts.includes(ext)) return cat;
     }
-    return "General";
+    return "Other";
+  },
+
+  /**
+   * Map a stored/legacy category onto the six current navigation categories.
+   * Used by the Downloads sidebar filters and counts.
+   */
+  navCategory(category) {
+    const raw = String(category || "Other");
+    if (raw === "Music") return "Audio";
+    if (raw === "Programs" || raw === "General") return "Other";
+    return this.CATEGORY_ORDER.includes(raw) ? raw : "Other";
+  },
+
+  /**
+   * Translation lookup key for a category.  "Audio" reuses the existing
+   * localized ``category.Music`` key so no new catalog keys are introduced.
+   */
+  categoryKey(category) {
+    const raw = String(category || "Other");
+    return raw === "Audio" ? "Music" : raw;
+  },
+
+  categoryLabel(category) {
+    const raw = String(category || "Other");
+    if (typeof I18N === "undefined") return raw;
+    return I18N.t("category." + this.categoryKey(raw), raw);
   },
 
   // ── Icon system (24×24 stroke icons) ──────────────────────────────

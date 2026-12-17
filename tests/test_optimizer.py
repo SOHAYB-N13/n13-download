@@ -527,3 +527,22 @@ class FairCeilingTest(unittest.TestCase):
         opt.set_fair_ceiling(2)
         opt.set_fair_ceiling(0)
         self.assertEqual(opt._effective_ceiling(), opt.ceiling)
+
+    def test_fair_ceiling_remains_enforced_during_growth(self):
+        from core.optimizer import SmartOptimizer
+        clock = FakeClock()
+        opt = SmartOptimizer(max_connections=8, clock=clock)
+        opt.set_fair_ceiling(2)
+        total = 64 * 1024 * 1024
+        _segments, governor = opt.start(
+            total, True, 2 * 1024 * 1024, latency_s=0.01
+        )
+        completed = 0
+        for _ in range(12):
+            clock.advance(1.0)
+            completed += 2 * 1024 * 1024
+            opt.observe(completed, total)
+            self.assertLessEqual(
+                governor.max_active, 2,
+                "ordinary growth must not escape the active fair-share cap",
+            )

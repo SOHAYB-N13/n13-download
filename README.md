@@ -9,7 +9,7 @@
 A multi-threaded download manager for **Windows and Android** with a persistent queue,
 resume, schedules, batch downloads, checksum verification and browser integration.
 
-[![Windows 1.5.5](https://img.shields.io/badge/Windows-1.5.5-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.5)
+[![Windows 1.5.6](https://img.shields.io/badge/Windows-1.5.6-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.6)
 [![Android 1.2.0](https://img.shields.io/badge/Android-1.2.0-16a34a?style=flat-square&logo=android&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0)
 [![MIT License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
 
@@ -39,7 +39,7 @@ Android 10. They were cropped only to remove the system status and navigation ba
 
 | Platform | Latest release | File | Requirements |
 | --- | --- | --- | --- |
-| **Windows** | [v1.5.5](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.5) | [**N13-Download-Manager-Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe) - 25.1 MB | Windows 10 1809+ or Windows 11, x64 |
+| **Windows** | [v1.5.6](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.6) | [**N13-Download-Manager-Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe) - 26.2 MB<br>[**N13-Download-Manager-Setup.msi**](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.msi) - 27.0 MB | Windows 10 1809+ or Windows 11, x64 |
 | **Android** | [v1.2.0](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0) (versionCode 9) | [**N13-Download-Manager-Android-v1.2.0-release.apk**](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk) - 3.6 MB | Android 8.0 (API 26) or newer |
 
 <details>
@@ -48,11 +48,21 @@ Android 10. They were cropped only to remove the system status and navigation ba
 **Windows installer**
 
 ```text
-5519fb94fdd509f15478f397c6f12495a2a0ad593978dd7aafce38ad58b1b38f
+18b6c0e268bbfbdce0ac47b612e374649cf7b3532ed0b33ed340a9bcc553ebb7  N13-Download-Manager-Setup.exe
+65ec82116e4b0c19bdf49bf5753f068ad4ea63defd237e9af700c838eb4fe6bd  N13-Download-Manager-Setup.msi
 ```
 
-The checksum is also published as
-[`N13-Download-Manager-Setup.exe.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe.sha256.txt).
+Per-file checksums are also published as
+[`N13-Download-Manager-Setup.exe.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe.sha256.txt),
+[`N13-Download-Manager-Setup.msi.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.msi.sha256.txt)
+and the combined
+[`SHA256SUMS.txt`](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/SHA256SUMS.txt).
+
+The EXE is the default per-user installer (with an optional all-users mode).
+The MSI is a genuine per-user x64 Windows Installer package for managed
+deployments. Install only one format at a time; both preserve
+`%LOCALAPPDATA%\N13` user data. MSI instructions are in
+[Packaging & installation](PACKAGING.md#msi-installer).
 
 **Android APK**
 
@@ -254,7 +264,7 @@ Running `python d.py` with no arguments opens the interactive terminal interface
 
 | Track | Status |
 | --- | --- |
-| Windows desktop | **Stable** - v1.5.5 |
+| Windows desktop | **Stable** - v1.5.6 |
 | Android | **Active** - v1.2.0, signed release APK |
 
 ### Known limitations

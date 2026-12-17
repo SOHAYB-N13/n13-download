@@ -111,10 +111,10 @@
   letter-spacing: 0.01em;
   tab-size: 4;
 }
-.batch-textarea::placeholder { color: var(--text-3); opacity: 0.85; }
+.batch-textarea::placeholder { color: var(--text-3); }
 .batch-textarea:hover { border-color: var(--border-strong); }
 .batch-textarea:focus {
-  border-color: var(--accent-ring);
+  border-color: var(--accent-text);
   box-shadow: 0 0 0 3px var(--accent-soft);
   background: var(--bg-card);
 }
@@ -148,7 +148,7 @@
 }
 .batch-path:hover { border-color: var(--border-strong); }
 .batch-path:focus-within {
-  border-color: var(--accent-ring);
+  border-color: var(--accent-text);
   box-shadow: 0 0 0 3px var(--accent-soft);
   background: var(--bg-card);
 }
@@ -198,7 +198,7 @@
 .batch-select:hover { border-color: var(--border-strong); }
 .batch-select:focus-within,
 .batch-select.is-open {
-  border-color: var(--accent-ring);
+  border-color: var(--accent-text);
   box-shadow: 0 0 0 3px var(--accent-soft);
   background: var(--bg-card);
 }

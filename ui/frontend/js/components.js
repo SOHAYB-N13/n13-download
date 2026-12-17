@@ -54,7 +54,7 @@ const Components = {
 
   // Visual effects (components/empty-state.js)
   countUp: (...a) => VisualFX.countUp(...a),
-  sparkline: (...a) => VisualFX.sparkline(...a),
+  speedMeter: (...a) => VisualFX.speedMeter(...a),
   initRipple: () => VisualFX.initRipple(),
 };
 

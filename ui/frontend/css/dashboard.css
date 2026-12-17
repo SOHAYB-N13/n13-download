@@ -147,21 +147,20 @@
 }
 .stat-sub:empty { display: none; }
 
-/* Speed tile keeps its live sparkline, tucked to the inline-end edge. */
-.stat-spark {
+/* Speed tile carries the compact data-flow viewport at the inline-end edge. */
+.stat .stat-speed-flow {
   position: absolute;
-  inset-inline-end: 8px;
+  inset-inline-end: 10px;
   top: 50%;
   transform: translateY(-50%);
-  width: 84px;
-  height: 34px;
-  opacity: 0.8;
+  width: 78px;
+  height: 50px;
+  border-radius: 9px;
   pointer-events: none;
-  mask-image: linear-gradient(90deg, transparent, #000 30%);
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 30%);
 }
-.stat:has(.stat-spark) .stat-info { max-width: calc(100% - 92px); }
-[dir="rtl"] .stat-spark { transform: translateY(-50%) scaleX(-1); }
+.stat:has(.stat-speed-flow) .stat-info { max-width: calc(100% - 122px); }
+.stat:has(.stat-speed-flow) .stat-value { font-size: 17px; letter-spacing: -0.015em; }
+.stat:has(.stat-speed-flow) .stat-sub { font-size: 10px; }
 
 .ring {
   --p: 0;
@@ -204,10 +203,12 @@
   .ov-tiles--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-group--transfer, .ov-group--storage { grid-column: span 12; }
 }
+@container (max-width: 225px) {
+  .stat .stat-speed-flow { display: none; }
+  .stat:has(.stat-speed-flow) .stat-info { max-width: 100%; }
+}
 @media (max-width: 460px) {
   .ov-tiles--2 { grid-template-columns: minmax(0, 1fr); }
-  .stat-spark { display: none; }
-  .stat:has(.stat-spark) .stat-info { max-width: 100%; }
 }
 
 /* ── 11. Dashboard panels ──────────────────────────────────────────────── */

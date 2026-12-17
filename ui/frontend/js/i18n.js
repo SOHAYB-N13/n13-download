@@ -698,7 +698,7 @@ const I18N = {
       // invites callers to filter on a name the backend never produces.
       "category.General": "General",
       "category.Videos": "Videos",
-      "category.Music": "Music",
+      "category.Music": "Audio",
       "category.Documents": "Documents",
       "category.Programs": "Programs",
       "category.Images": "Images",

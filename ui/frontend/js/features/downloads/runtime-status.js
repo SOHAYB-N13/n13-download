@@ -35,21 +35,14 @@ const RuntimeStatus = {
   },
 
   startSparkline(app) {
-    const canvas = Utils.$id("speedSpark");
-    if (canvas) app._spark = Components.sparkline(canvas);
-    const sideCanvas = Utils.$id("sideSpeedSpark");
-    app._sideSpark = sideCanvas ? Components.sparkline(sideCanvas, {
-      points: 40, stroke: "var(--accent)", fill: true,
-    }) : null;
+    // Name kept for the App delegate/tests that already call it.  The data
+    // flow canvases are driven only by the live task speeds.
+    const dash = Utils.$id("dashSpeedFlow");
+    if (dash) app._spark = Components.speedMeter(dash);
+    const side = Utils.$id("sideSpeedFlow");
+    if (side) app._sideSpark = Components.speedMeter(side);
     app._peakSpeedBps = 0;
     this.renderSpeedMonitor(app);
-    setInterval(() => {
-      // One bounded sample per second from the same live task snapshots the
-      // rest of the UI uses.  No second speed-measurement system.
-      const v = this.liveTotalSpeed(app);
-      if (app._spark) app._spark.push(v);
-      if (app._sideSpark) app._sideSpark.push(v);
-    }, 1000);
   },
 
   /**
@@ -69,18 +62,18 @@ const RuntimeStatus = {
   },
 
   renderLiveSpeed(app) {
-    if (app._speedTimer) return;
-    app._speedTimer = setTimeout(() => {
-      app._speedTimer = null;
-      const total = this.liveTotalSpeed(app);
-      const set = (id, val) => {
-        const el = Utils.$id(id);
-        if (el && el.textContent !== String(val)) el.textContent = val;
-      };
-      set("stSpeed", Utils.formatSpeed(total));
-      this.renderSpeedMonitor(app, total);
-      if (app._lastStats) app._lastStats.total_speed_bps = total;
-    }, 250);
+    // Events already arrive in animation-frame batches; no extra 250 ms timer.
+    // Each batch/sample feeds the visualization immediately, preserving every
+    // real speed sample the runtime delivers instead of dropping intermediate
+    // values. DOM writes are guarded so repeated values are free.
+    const total = this.liveTotalSpeed(app);
+    const set = (id, val) => {
+      const el = Utils.$id(id);
+      if (el && el.textContent !== String(val)) el.textContent = val;
+    };
+    set("stSpeed", Utils.formatSpeed(total));
+    this.renderSpeedMonitor(app, total);
+    if (app._lastStats) app._lastStats.total_speed_bps = total;
   },
 
   /** Compact value for the collapsed sidebar rail ("57.6M", "850K"). */
@@ -101,7 +94,9 @@ const RuntimeStatus = {
   renderSpeedMonitor(app, total) {
     const root = Utils.$id("sideSpeed");
     if (!root) return;
-    const bps = Number(total) || this.liveTotalSpeed(app);
+    const bps = total === undefined || total === null
+      ? this.liveTotalSpeed(app)
+      : Math.max(0, Number(total) || 0);
     if (bps > (app._peakSpeedBps || 0)) app._peakSpeedBps = bps;
 
     const paused = !!app.state.queuePaused;
@@ -144,12 +139,48 @@ const RuntimeStatus = {
       }
     }
 
-    if (app._sideSpark) {
-      const stroke = state === "paused"
-        ? "var(--warning)"
-        : state === "idle" ? "var(--text-3)" : "var(--accent)";
-      app._sideSpark.setStroke(stroke);
+    this.updateSpeedMeters(app, bps, state);
+  },
+
+  /**
+   * Map an absolute real throughput (bytes/sec) to the visual ratio in [0, 1].
+   *
+   * Log scaling across 64 KB/s .. 256 MB/s preserves clearly visible
+   * differences between very low, low, medium, high and very high transfers.
+   * It intentionally ignores the session peak and speed limit so a new peak
+   * never makes different real speeds look the same.
+   */
+  speedToRatio(bps) {
+    const value = Math.max(0, Number(bps) || 0);
+    if (value <= 0) return 0;
+    const floor = 64 * 1024;
+    const ceiling = 256 * 1024 * 1024;
+    return Math.max(0, Math.min(1, Math.log1p(value / floor) / Math.log1p(ceiling / floor)));
+  },
+
+  /**
+   * Paint both data-flow visualizations from the live throughput value.
+   *
+   * The engine's per-task `speed_bps` (summed by liveTotalSpeed) is the only
+   * input.  Each meter smooths/accelerates the mapped ratio internally so
+   * speed bursts and drops feel alive without flicker or fake values.
+   */
+  updateSpeedMeters(app, bps, state) {
+    const current = Math.max(0, Number(bps) || 0);
+    const ratio = this.speedToRatio(current);
+    this._paintSpeedFlow(app, "_sideSpark", "sideSpeedFlow", ratio, state, current);
+    this._paintSpeedFlow(app, "_spark", "dashSpeedFlow", ratio, state, current);
+  },
+
+  _paintSpeedFlow(app, key, id, ratio, state, bps) {
+    let meter = app[key];
+    if (!meter || typeof meter.set !== "function") {
+      const el = Utils.$id(id);
+      if (!el) return;
+      meter = Components.speedMeter(el);
+      app[key] = meter;
     }
+    meter.set(ratio, state, bps);
   },
 
   renderStats(app, stats, sys) {

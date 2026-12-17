@@ -42,6 +42,7 @@ import logging
 import requests
 
 from core.errors import BlockedURLError, redact_secrets
+from core.rate_limit import get_origin_rate_limiter, retry_after_from_headers
 from core.security import validate_download_url
 from core.utils import (
     build_browser_headers,
@@ -109,6 +110,51 @@ _HEAD_MAY_BE_BLOCKED = frozenset({400, 401, 403, 405, 406, 429, 501})
 # re-compress each response, so offsets in the compressed stream do not line up
 # with offsets in the file.
 _IDENTITY_ENCODINGS = frozenset({"", "identity", "none"})
+
+
+def _note_probe_rate_limit(url: str, response=None, headers=None) -> None:
+    """Record a 429 from a metadata probe in the shared origin coordinator."""
+    try:
+        hdrs = getattr(response, "headers", None) if response is not None else headers
+        delay = retry_after_from_headers(hdrs or {})
+        get_origin_rate_limiter().note_rate_limit(
+            getattr(response, "url", None) or url, delay
+        )
+    except Exception:
+        pass
+
+
+def _probe_rate_gate(url: str) -> Optional[str]:
+    """Return an error string when the origin is cooling down after a 429.
+
+    Probes must not bypass origin rate-limit protection: they ask the shared
+    limiter (which also staggers recovery probes) before every request.
+    """
+    try:
+        wait = get_origin_rate_limiter().claim_probe(url)
+    except Exception:
+        wait = 0.0
+    if wait > 0.0:
+        return (
+            "HTTP 429 - origin is cooling down after rate limiting "
+            f"({wait:.1f}s remaining)."
+        )
+    return None
+
+
+def _probe_rate_limited_response(url: str, response) -> tuple:
+    """Record and describe a 429 response without issuing further fallbacks."""
+    _note_probe_rate_limit(url, response=response)
+    reason = getattr(response, "reason", "") or ""
+    final_url = getattr(response, "url", None) or url
+    try:
+        response.close()
+    except Exception:
+        pass
+    suffix = f" - {reason}" if reason else ""
+    return (
+        False, 0, False, "", f"HTTP 429 - rate limited{suffix}", {}, final_url
+    )
 
 
 def _metadata_from_headers(r: requests.Response) -> Tuple[int, bool]:
@@ -214,10 +260,16 @@ def _verify_range_support(
     except Exception:
         return None
     try:
+        if getattr(r, "status_code", None) == 429:
+            _note_probe_rate_limit(getattr(r, "url", None) or url, response=r)
+            return None
         total_size, honoured = _range_info(r, requested_start=0)
         return total_size if honoured else None
     finally:
-        r.close()
+        try:
+            r.close()
+        except Exception:
+            pass
 
 
 def _probe_impl(
@@ -290,6 +342,10 @@ def _probe_impl(
             **kwargs,
         )
 
+    gate_error = _probe_rate_gate(url)
+    if gate_error:
+        return False, 0, False, "", gate_error, {}, ""
+
     try:
         if head_timeout is None:
             raise requests.exceptions.Timeout("probe budget exhausted")
@@ -300,6 +356,8 @@ def _probe_impl(
             timeout=head_timeout,
             verify=config.verify_ssl,
         )
+        if candidate.status_code == 429:
+            return _probe_rate_limited_response(url, candidate)
         # A host can gate on the Referer itself: some answer 403 to any request
         # that carries one, while an ordinary client gets 200.  That is cheap to
         # disprove — one extra HEAD without Referer/Origin, once per host — and
@@ -320,6 +378,8 @@ def _probe_impl(
                 timeout=head_timeout,
                 verify=config.verify_ssl,
             )
+            if candidate.status_code == 429:
+                return _probe_rate_limited_response(url, candidate)
         if candidate.status_code < 400 and candidate.status_code != 405:
             ct = candidate.headers.get("Content-Type", "")
             # An HTML interstitial is not the file; fall through to the ranged
@@ -359,6 +419,12 @@ def _probe_impl(
             # Only worth one extra byte while there is budget left for it.
             probe_timeout = _budgeted(connect, read)
             if probe_timeout is not None:
+                gate_error = _probe_rate_gate(url)
+                if gate_error:
+                    # Keep the valid HEAD metadata, but do not issue a request
+                    # while the origin is cooling down; treat ranges as
+                    # unproven so the transfer stays conservative.
+                    return True, total_size, False, filename, "", headers, head.url
                 proven_size = _verify_range_support(
                     session, url, config, probe_timeout,
                     omit_referer=session_manager.should_omit_referer(url),
@@ -371,6 +437,9 @@ def _probe_impl(
         return True, total_size, advertises, filename, "", headers, head.url
 
     # ---- Strategy B: ranged GET (1 byte) --------------------------------
+    gate_error = _probe_rate_gate(url)
+    if gate_error:
+        return False, 0, False, "", gate_error, {}, ""
     try:
         timeout_tuple = _budgeted(connect, read) or (1.0, 1.0)
         r = session.get(
@@ -381,6 +450,8 @@ def _probe_impl(
             allow_redirects=True,
             verify=config.verify_ssl,
         )
+        if getattr(r, "status_code", None) == 429:
+            return _probe_rate_limited_response(url, r)
 
         # Same Referer rejection as the HEAD path, one layer down.
         if (
@@ -389,6 +460,9 @@ def _probe_impl(
             and session_manager.mark_no_referer(url)
         ):
             r.close()
+            gate_error = _probe_rate_gate(url)
+            if gate_error:
+                return False, 0, False, "", gate_error, {}, ""
             r = session.get(
                 url,
                 headers=_headers(range_header="bytes=0-0", accept="*/*"),
@@ -397,9 +471,14 @@ def _probe_impl(
                 allow_redirects=True,
                 verify=config.verify_ssl,
             )
+            if getattr(r, "status_code", None) == 429:
+                return _probe_rate_limited_response(url, r)
 
         if r.status_code >= 400:
             r.close()
+            gate_error = _probe_rate_gate(url)
+            if gate_error:
+                return False, 0, False, "", gate_error, {}, ""
             try:
                 r = session.get(
                     url,
@@ -409,6 +488,8 @@ def _probe_impl(
                     allow_redirects=True,
                     verify=config.verify_ssl,
                 )
+                if getattr(r, "status_code", None) == 429:
+                    return _probe_rate_limited_response(url, r)
             except Exception:
                 return False, 0, False, "", f"HTTP {r.status_code} - {getattr(r, 'reason', '')}", {}, ""
 

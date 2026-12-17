@@ -162,6 +162,45 @@ test("setTheme applies, persists and can be restored on a new launch", () => {
   assert.equal(nextLaunch.state.theme, "titanium");
 });
 
+test("a theme change redraws both speed meters", () => {
+  reset();
+  const app = makeApp("crimson");
+  let main = 0;
+  let side = 0;
+  app._spark = { redraw() { main += 1; } };
+  app._sideSpark = { redraw() { side += 1; } };
+
+  Prefs.setTheme(app, "arctic");
+  assert.ok(main > 0, "dashboard sparkline was not redrawn");
+  assert.ok(side > 0, "sidebar sparkline was not redrawn");
+
+  main = 0;
+  side = 0;
+  Prefs.toggleTheme(app);
+  assert.ok(main > 0, "dashboard sparkline was not redrawn by the toggle");
+  assert.ok(side > 0, "sidebar sparkline was not redrawn by the toggle");
+});
+
+test("apply repaints the favicon from each theme's real palette", () => {
+  reset();
+  const link = { href: "" };
+  globalThis.document.querySelector = (selector) => (selector.includes('rel="icon"') ? link : null);
+  try {
+    const palettes = Object.entries(AppThemes.ICON_PALETTES);
+    assert.equal(palettes.length, 8);
+    for (const [id, palette] of palettes) {
+      const app = makeApp(id);
+      Prefs.apply(app);
+      assert.ok(link.href.startsWith("data:image/svg+xml,"), `${id} favicon was not updated`);
+      const svg = decodeURIComponent(link.href.slice("data:image/svg+xml,".length));
+      assert.ok(svg.includes(palette.accent), `${id} favicon missing its accent`);
+      assert.ok(svg.includes(palette.bgApp), `${id} favicon missing its background`);
+    }
+  } finally {
+    delete globalThis.document.querySelector;
+  }
+});
+
 test("the header toggle alternates modes and remembers the last choice", () => {
   reset();
   const app = makeApp("crimson");

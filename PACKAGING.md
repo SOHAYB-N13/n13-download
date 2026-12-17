@@ -9,6 +9,7 @@ uninstalled on Windows.
 - Python 3.12+ with a project virtual environment at `.venv`
 - PyInstaller 6.x installed in `.venv`
 - Inno Setup 7 (ISCC.exe) at `build\tools\InnoSetup7`
+- WiX Toolset 6.0.2 CLI (`wix.exe`; `dotnet tool install wix --tool-path build\tools\wix6 --version 6.0.2`)
 
 The **installed** application does not require Python, PyInstaller, Inno Setup
 or any development tool on the user's computer.
@@ -28,6 +29,10 @@ The script produces:
 - `release\N13-Download-Manager-Setup.exe` — the Windows installer
 - `release\N13-Download-Manager-Setup.exe.sha256.txt` — checksum required by
   the auto-updater
+- `release\N13-Download-Manager-Setup.msi` — the genuine per-user Windows
+  Installer package built with WiX 6.0.2
+- `release\N13-Download-Manager-Setup.msi.sha256.txt` — MSI checksum
+- `release\SHA256SUMS.txt` — checksums for both final installers
 
 The script refuses to produce an installer if the bundle exposes raw project
 sources, tests, build scripts, documentation, VCS metadata or unrelated
@@ -53,7 +58,51 @@ Reasons:
 
 Development-only packages (comtypes/pywinauto test suites, `tests/`, build
 tooling) are excluded by `build/n13.spec`. Third-party runtime libraries are
-kept; their presence is normal for a bundled desktop application.
+kept; their presence is normal for a bundled desktop application. Local
+extension configuration (`extension/token.json` / `*.token.json`) is never
+bundled; the build script fails if it appears. Theme-aware `.ico`/`.png` files
+under `assets/icons/themes` are included for runtime window/tray icons.
+
+The **same validated PyInstaller directory** is packaged by both formats:
+Inno Setup produces the EXE and WiX produces a real Windows Installer database
+(embedded cabinet, Windows Installer tables, MSI OLE compound-file header and
+ICE validation). The MSI is not a renamed EXE.
+
+## MSI installer
+
+`N13-Download-Manager-Setup.msi` is a per-user x64 MSI: it installs to
+`%LOCALAPPDATA%\Programs\N13 Download Manager` without elevation and uses the
+same product name, publisher `N13`, version, icon, protocol registration and
+Start Menu shortcut as the EXE. It does not offer the EXE's optional all-users
+mode or optional desktop shortcut; the EXE remains the full-featured default
+channel. Both formats are unsigned.
+
+Install interactively by double-clicking the MSI, or silently:
+
+```powershell
+msiexec.exe /i N13-Download-Manager-Setup.msi /qn /norestart
+```
+
+Uninstall from Installed Apps or with `msiexec.exe /x` using the product code
+shown by `Get-Package -Name "N13 Download Manager"` (or from the MSI's MSI
+product metadata). MSI upgrades use one UpgradeCode for the Windows Installer
+family and a MajorUpgrade; a v1.5.6 MSI cannot be installed over an existing
+Inno/EXE installation. Uninstall the EXE copy first, or use the EXE installer
+for an in-place EXE upgrade. Conversely, the revised EXE installer refuses to
+install over an MSI-owned copy. This prevents duplicate installations and
+conflicting uninstall/protocol registrations. There was no earlier published
+MSI release; EXE users keep upgrading through the EXE channel. User data under
+`%LOCALAPPDATA%\N13` is outside the MSI component tree and is preserved.
+
+The MSI removes its installed files, Start Menu shortcut, `dldm://` registration
+and per-user native-host registry entries on a normal uninstall. It never
+includes `%LOCALAPPDATA%\N13` in its installed payload or delete actions.
+
+The build runs standard WiX ICE validation while suppressing only the
+per-user-profile rules ICE38, ICE64 and ICE91, which assume machine-wide file
+components; per-user file-keyed components are deliberate. The release
+acceptance test installs, repairs/upgrades and uninstalls the actual MSI, checks
+the leftover files/registry/directories, and verifies user data is unchanged.
 
 Packaging is **not encryption**. The PYZ archive and the installer compression
 make casual inspection harder, but they do not cryptographically protect the
@@ -71,6 +120,9 @@ Python code. No such claim is made.
 
 - per-user install (default): `%LOCALAPPDATA%\Programs\N13 Download Manager`
 - all-users install (administrator override): `%ProgramFiles%\N13 Download Manager`
+
+The MSI uses the same per-user destination
+`%LOCALAPPDATA%\Programs\N13 Download Manager`.
 
 No drive letter, username or developer path is hardcoded. The installer:
 
@@ -113,8 +165,10 @@ All writable user data lives outside the installation directory:
     chrome_extension\  regenerable extension copy (when needed)
 ```
 
-The application never writes configuration, databases, logs or downloaded files
-into `{app}`. Downloads go wherever the user chose in N13's settings.
+The application never writes configuration, databases or logs into `{app}`.
+Downloads go wherever the user chose in N13's settings; a user who deliberately
+selects the installation directory as a download destination would of course
+place those files there.
 
 ## Uninstall
 
@@ -132,6 +186,10 @@ completion message tells the user exactly where their data was preserved. There
 is no silent data-removal option; users who want to erase their data can delete
 that folder manually.
 
+The MSI uninstaller removes only the components it installed/owns under its
+per-user installation directory and the same protocol/native-host registrations.
+It also never targets `%LOCALAPPDATA%\N13` user data.
+
 Upgrades and uninstalls tolerate already-missing files and shortcuts. If an
 older build left a machine-wide `dldm://` registration, it is removed only when
 it is recognisably an N13 registration.
@@ -141,6 +199,10 @@ it is recognisably an N13 registration.
 See `docs/UPDATE_SYSTEM.md`. Updates run the new installer as an **in-place
 upgrade** into the exact directory detected from the running `N13.exe`. They do
 not uninstall first and do not delete or recreate `%LOCALAPPDATA%\N13`.
+
+These automatic updates use the EXE checksum asset and apply to EXE-channel
+installations. MSI-channel installations upgrade via a newer MSI with the same
+UpgradeCode (not via the EXE auto-updater).
 
 ## WebView2 runtime
 
@@ -158,6 +220,8 @@ applied to:
 
 - `N13.exe` VERSIONINFO
 - Inno Setup metadata
+- WiX MSI Package/ARP metadata (`Version` passed from `build/version.txt` as
+  four-part `1.5.6.0`)
 - Installed Apps entry
 - installer filename
 
@@ -169,8 +233,10 @@ The build script verifies that the compiled EXE version matches
 The extension files under `extension/` and `chrome_extension/` are not modified
 by the Windows packaging work. Audit findings:
 
-- The extension itself contains no developer username, drive letter or install
-  path. It talks to `http://127.0.0.1:6868` and native messaging.
+- The extension code/manifest contains no developer username, drive letter or
+  install path. It talks to `http://127.0.0.1:6868` and native messaging. The
+  packaged icon assets were refreshed for consistency; extension permissions,
+  messaging, profile and registration behavior were not changed.
 - Native-messaging registration is derived at runtime from the running
   `N13.exe`, the per-user data directory, and extension IDs discovered from
   Chrome/Edge profiles. It is per-user (HKCU), needs no administrator rights,
@@ -190,8 +256,11 @@ changed as part of this work.
 
 ## Known limitations
 
-- The installer and executable are not code-signed; Windows SmartScreen may show
-  a warning until a signing certificate is configured.
+- Both installer formats and the executable are not code-signed; Windows
+  SmartScreen may show a warning until a signing certificate is configured.
+- The MSI is per-user x64 only (no all-users mode or optional desktop shortcut);
+  use the EXE installer for those choices. Only one installer format may own the
+  installation at a time.
 - WebView2 must be present (or installed) for the GUI.
 - The bundle is one-dir and installs roughly 60 MB (compressed by Inno Setup).
 - A fully interrupted update may require re-running the installer; the

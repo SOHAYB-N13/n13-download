@@ -68,7 +68,18 @@ const Prefs = {
     // without hardcoding theme ids.
     root.dataset.themeMode = AppThemes.mode(theme);
     AppThemes.remember(theme);
+    this.applyFavicon(theme);
     this.saveLocalOnly(app);
+  },
+
+  /** Keep the browser/WebView tab icon in the active theme's palette. */
+  applyFavicon(theme) {
+    try {
+      const link = document.querySelector && document.querySelector('link[rel="icon"]');
+      if (link && typeof AppThemes.faviconDataUri === "function") {
+        link.href = AppThemes.faviconDataUri(theme);
+      }
+    } catch {}
   },
 
   /** Apply and persist a specific theme id. */
@@ -77,6 +88,7 @@ const Prefs = {
     this.apply(app);
     this.save(app);
     if (app._spark) app._spark.redraw();
+    if (app._sideSpark) app._sideSpark.redraw();
   },
 
   /** Switch between the last-used dark and light theme. */
@@ -85,6 +97,7 @@ const Prefs = {
     this.apply(app);
     this.save(app);
     if (app._spark) app._spark.redraw();
+    if (app._sideSpark) app._sideSpark.redraw();
   },
 
   hexToRgb(hex) {

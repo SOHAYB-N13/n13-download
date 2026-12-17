@@ -16,8 +16,11 @@
 const Nav = {
   /** Bind sidebar nav items, expandable groups and the collapse toggle. */
   bind(app) {
-    Utils.$qa(".nav-item[data-page]").forEach((item) => {
+    Utils.$qa(".nav-item[data-page]:not([data-nav-cat])").forEach((item) => {
       item.addEventListener("click", () => app.navigate(item.dataset.page));
+    });
+    Utils.$qa(".nav-item[data-nav-cat]").forEach((item) => {
+      item.addEventListener("click", () => app.navigate("downloads", { category: item.dataset.navCat }));
     });
 
     Utils.$qa(".nav-parent[data-nav-toggle]").forEach((btn) => {
@@ -108,8 +111,44 @@ const Nav = {
     requestAnimationFrame(() => this.moveNavIndicator(app));
   },
 
-  navigate(app, page) {
+  /**
+   * Paint the active sidebar destination.  Download categories share
+   * data-page="downloads" and are distinguished by data-nav-cat, so the
+   * normal page comparison alone cannot tell which one is current.
+   */
+  syncActive(app) {
+    const page = app.state.page;
+    const cat = app.state.catFilter || "all";
+    let activeNav = null;
+    Utils.$qa(".nav-item[data-page]").forEach((n) => {
+      const navCat = n.dataset ? n.dataset.navCat : "";
+      const on = navCat
+        ? (page === "downloads" && navCat === cat)
+        : n.dataset.page === page;
+      n.classList.toggle("active", on);
+      if (on) {
+        n.setAttribute("aria-current", "page");
+        activeNav = n;
+      } else {
+        n.removeAttribute("aria-current");
+      }
+    });
+    const group = activeNav?.closest(".nav-group") || null;
+    Utils.$qa(".nav-group").forEach((g) => g.classList.toggle("has-active", g === group));
+    this.moveNavIndicator(app);
+    return group;
+  },
+
+  navigate(app, page, options = {}) {
     if (!app.pages[page]) return;
+    if (page === "downloads") {
+      const nextCat = (options && options.category) || "all";
+      if (app.state.catFilter !== nextCat) {
+        app.state.catFilter = nextCat;
+        app.state.listSig = "";
+        if (typeof app._clearSelection === "function") app._clearSelection();
+      }
+    }
     app.state.page = page;
     document.body.dataset.page = page;
     Utils.$qa(".page").forEach((p) => p.classList.remove("active"));
@@ -121,23 +160,11 @@ const Nav = {
       void target.offsetWidth;
       target.classList.add("page-enter");
     }
-    let activeNav = null;
-    Utils.$qa(".nav-item[data-page]").forEach((n) => {
-      const on = n.dataset.page === page;
-      n.classList.toggle("active", on);
-      if (on) {
-        n.setAttribute("aria-current", "page");
-        activeNav = n;
-      } else n.removeAttribute("aria-current");
-    });
-
-    // Navigating to a child always reveals it, even if its group was
-    // collapsed manually earlier in the session.
-    const group = activeNav?.closest(".nav-group") || null;
-    Utils.$qa(".nav-group").forEach((g) => g.classList.toggle("has-active", g === group));
+    // Navigating to a child always reveals its group, even if it was collapsed
+    // manually earlier in the session.
+    const group = this.syncActive(app);
     if (group && !this.isGroupOpen(group)) this.setGroupOpen(app, group, true);
 
-    this.moveNavIndicator(app);
     this.renderPageChrome(app);
     if (group) this.settleIndicator(app, group);
 

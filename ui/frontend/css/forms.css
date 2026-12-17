@@ -52,7 +52,7 @@
 .input::placeholder { color: var(--text-3); }
 .input:hover { border-color: var(--border-strong); }
 .input:focus {
-  border-color: var(--accent-ring);
+  border-color: var(--accent-text);
   box-shadow: 0 0 0 3px var(--accent-soft);
   background: var(--bg-card);
 }

@@ -41,12 +41,13 @@ kbd {
 ::selection { background: var(--accent-soft); }
 
 .ico { flex: none; display: block; }
+.n13-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 
 [hidden] { display: none !important; }
 
 :focus { outline: none; }
 :focus-visible {
-  outline: 2px solid var(--accent-ring);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
   border-radius: var(--r-xs);
 }

@@ -292,12 +292,14 @@ class IntegrityHarness(unittest.TestCase):
         ok, actual, ctl = self._run(StrippedRangeHandler, num_threads=16)
         self.assert_honest(ok, actual, ctl, "200 instead of 206")
         self.assertTrue(ok, "a server without range support must still succeed")
-        # A correct engine fetches the entity about once, not once per part.
-        # Two parts are in flight before the first 200 is seen, so 3 requests
-        # is the expected shape; 17 would mean one fetch per planned part.
+        # A correct engine fetches the entity about once, not once per worker.
+        # With the default 1 MiB minimum tile this ~5 MiB fixture yields five
+        # ranges; bounded by the plan, at most five header-only range probes
+        # plus one full-stream GET (6 requests) is expected, instead of
+        # fetching the whole body once per part (16 parts -> 17 requests).
         self.assertLessEqual(
-            StrippedRangeHandler.gets, 4,
-            f"{StrippedRangeHandler.gets} requests for one file — the 200 "
+            StrippedRangeHandler.gets, 6,
+            f"{StrippedRangeHandler.gets} requests for one file - the 200 "
             "fallback is refetching once per part",
         )
 

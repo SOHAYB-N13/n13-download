@@ -31,20 +31,26 @@ _global_lock = threading.Lock()
 
 
 class ConnectionBudget:
-    """A counting semaphore with a human-readable limit."""
+    """A counting semaphore with a human-readable limit.
+
+    Acquisition is cancellable: a worker waiting while all slots are busy can
+    pass ``should_stop`` (for example a pause/cancel check) and leave promptly
+    instead of staying parked after its download was cancelled.  Release wakes
+    waiters explicitly via the condition rather than requiring polling.
+    """
 
     def __init__(self, total: int = DEFAULT_TOTAL) -> None:
         self._total = max(1, int(total))
-        self._sem = threading.BoundedSemaphore(self._total)
         # Downloads currently transferring, for the fair-share cap below.
         self._tasks = 0
         self._tasks_lock = threading.Lock()
         # Genuine client-side occupancy, not a policy ceiling.  ``_peak_active``
         # answers "how many budget slots were actually held at once" — the
         # question the old server-side ``peak_conns`` counter pretended to answer.
+        self._cond = threading.Condition()
+        self._available = self._total
         self._active = 0
         self._peak_active = 0
-        self._slots_lock = threading.Lock()
 
     @property
     def total(self) -> int:
@@ -78,28 +84,40 @@ class ConnectionBudget:
     @property
     def peak_active(self) -> int:
         """Maximum number of budget slots held at the same time."""
-        with self._slots_lock:
+        with self._cond:
             return self._peak_active
 
-    def acquire(self) -> bool:
-        """Take one slot, blocking until one is free."""
-        self._sem.acquire()
-        with self._slots_lock:
+    #: Compatibility alias for diagnostics that read the active count.
+    @property
+    def active(self) -> int:
+        with self._cond:
+            return self._active
+
+    def acquire(self, should_stop=None) -> bool:
+        """Take one slot, blocking until free or *should_stop* becomes true.
+
+        Returns ``True`` only when a slot was actually acquired; if stopped, no
+        slot is held and the caller must not release one.
+        """
+        with self._cond:
+            while self._available <= 0:
+                if should_stop is not None and should_stop():
+                    return False
+                # Wake promptly on release; the timeout exists only to re-check
+                # cancellation while all slots remain busy.
+                self._cond.wait(timeout=0.25 if should_stop is not None else None)
+            self._available -= 1
             self._active += 1
             if self._active > self._peak_active:
                 self._peak_active = self._active
-        return True
+            return True
 
     def release(self) -> None:
-        with self._slots_lock:
+        with self._cond:
             if self._active > 0:
                 self._active -= 1
-        try:
-            self._sem.release()
-        except ValueError:
-            # Releasing more than was acquired is a programming error, but it
-            # must never take a download down with it.
-            pass
+                self._available = min(self._total, self._available + 1)
+            self._cond.notify_all()
 
 
 class ConnectionMeter:

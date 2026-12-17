@@ -452,7 +452,7 @@ def render_queue() -> dict:
                 "--user-data-dir=" + str(profile), "--dump-dom",
                 page.as_uri(),
             ],
-            capture_output=True, text=True, timeout=120,
+            capture_output=True, encoding="utf-8", errors="replace", timeout=120,
         )
     finally:
         _remove(page)
@@ -519,7 +519,7 @@ def screenshot(outdir: Path, theme: str) -> tuple[Path, str]:
                 "--user-data-dir=" + str(profile),
                 "--screenshot=" + str(out), page.as_uri(),
             ],
-            capture_output=True, text=True, timeout=120,
+            capture_output=True, encoding="utf-8", errors="replace", timeout=120,
         )
     finally:
         _remove(page)

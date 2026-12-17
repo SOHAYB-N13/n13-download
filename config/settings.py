@@ -114,7 +114,10 @@ class AppConfig:
     num_threads: int = 16
     max_concurrent: int = 3                      # simultaneous downloads
     chunk_size: int = 4 * 1024 * 1024            # read/write chunk for streams
-    min_part_size: int = 2 * 1024 * 1024         # smallest range a thread takes
+    # Smallest range for manual/legacy splitting.  The adaptive planner may
+    # use 1 MiB low-latency tail tiles for files > 16 MiB when this is left at
+    # its 2 MiB default; explicit non-default values are respected as the floor.
+    min_part_size: int = 2 * 1024 * 1024
     buffer_size: int = 8 * 1024 * 1024           # merge buffer
 
     # --- Connection mode ----------------------------------------------------
@@ -422,25 +425,35 @@ class AppConfig:
         """Return the destination directory for *category*.
 
         Precedence:
-        1. An explicit per-category override in ``category_dirs``.
+        1. An explicit per-category override in ``category_dirs`` (the current
+           key, then the legacy ``Music``/``Programs`` alias when present).
         2. Automatic category routing: ``<base_dir>/<category>`` (e.g.
            ``Downloads/Videos``) for any safe, non-``General`` category.
         3. ``base_dir`` itself (no category / General / unsafe category name).
 
-        The returned directory is *not* created here — the download engine
+        The returned directory is *not* created here - the download engine
         creates it on demand.
         """
-        cat = (category or "").strip()
+        raw_cat = (category or "").strip()
+        # Stored legacy categories route to the current folder vocabulary while
+        # existing task/history rows keep their original values and paths.
+        cat = {"Music": "Audio", "Programs": "Other"}.get(raw_cat, raw_cat)
         overrides = self.category_dirs or {}
         if cat and cat != "General":
-            override = (overrides.get(cat) or "").strip()
-            if override:
+            candidates = [cat]
+            for legacy, current in (("Music", "Audio"), ("Programs", "Other")):
+                if current == cat and legacy not in candidates:
+                    candidates.append(legacy)
+            for key in candidates:
+                override = (overrides.get(key) or "").strip()
+                if not override:
+                    continue
                 # An override only wins while it can actually be used.  A stale
                 # one (a drive letter that is no longer mounted, a folder on a
                 # disconnected share) used to be handed straight to the engine,
                 # which failed the download instead of downloading it.  Every
                 # entry point resolves through here, so rejecting it restores
-                # the automatic routing below for all of them — and an
+                # the automatic routing below for all of them - and an
                 # extension-submitted link then lands where a link submitted
                 # through the dialog already did.
                 if directory_anchor_exists(override):
