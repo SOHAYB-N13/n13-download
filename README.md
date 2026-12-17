@@ -6,12 +6,24 @@
 
 **Downloads, under control.**
 
-A multi-threaded download manager for **Windows and Android** with a persistent queue,
-resume, schedules, batch downloads, checksum verification and browser integration.
+A resilient download manager for **Windows and Android**. Resume interrupted transfers,
+adapt connections to the server, keep large queues organized, and verify what you
+download — without an account.
 
 [![Windows 1.5.6](https://img.shields.io/badge/Windows-1.5.6-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.6)
 [![Android 1.2.0](https://img.shields.io/badge/Android-1.2.0-16a34a?style=flat-square&logo=android&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0)
 [![MIT License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
+
+[![Download for Windows — EXE](https://img.shields.io/badge/Download%20for%20Windows-EXE-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.6/N13-Download-Manager-Setup.exe)
+[![Windows MSI installer](https://img.shields.io/badge/Windows-MSI-0f766e?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.6/N13-Download-Manager-Setup.msi)
+[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-APK-16a34a?style=for-the-badge&logo=android&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk)
+
+<sub>Windows 10 1809+ / Windows 11 x64 · Android 8.0+ · Open source under MIT</sub>
+
+**New in v1.5.6:** hardened adaptive download engine, refreshed Windows themes and icons,
+and an official MSI installer alongside the EXE. [Release notes →](RELEASE_NOTES.md)
+
+[Download](#download) · [Screenshots](#screenshots) · [Features](#features) · [Android](#android) · [Documentation](#documentation) · [Contributing](#contributing)
 
 </div>
 
@@ -39,11 +51,30 @@ they were cropped only to remove the system status and navigation bars.
 
 </details>
 
+## Why N13?
+
+N13 is built for the downloads that do not go perfectly on the first try.
+
+- **Resume instead of restart.** Interrupted range-aware transfers continue from completed
+  data, and completed downloads are checked before they are published.
+- **Connections that react.** Smart mode adapts concurrency to the server; manual mode gives
+  you direct control over up to 64 connections. When a server answers `429`, workers share
+  one cancellation-aware `Retry-After` cooldown instead of hammering it.
+- **A queue you can leave running.** Priorities, ordering, schedules, speed limits and
+  auto-shutdown keep large download sessions under control, with queue and history state
+  preserved for the next launch.
+- **Organized without the busywork.** Automatic categories, rules, groups and batch URL
+  scanning put files in the right place and start them when you want.
+- **Send links straight from your browser.** The Chrome extension and `dldm://` handler hand
+  links to the running N13 instance through a token-protected loopback relay.
+- **Make it yours.** Choose from eight themes and 62 interface locales with RTL support on
+  Windows. Your settings and activity stay local — no N13 account, no cloud dependency.
+
 ## Download
 
-| Platform | Latest release | File | Requirements |
+| Platform | Release | Download | Requirements |
 | --- | --- | --- | --- |
-| **Windows** | [v1.5.6](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.6) | [**N13-Download-Manager-Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe) - 26.2 MB<br>[**N13-Download-Manager-Setup.msi**](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.msi) - 27.0 MB | Windows 10 1809+ or Windows 11, x64 |
+| **Windows** | [v1.5.6](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.6) | [**Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.6/N13-Download-Manager-Setup.exe) · 26.2 MB<br>[**Setup.msi**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.6/N13-Download-Manager-Setup.msi) · 27.0 MB | Windows 10 1809+ or Windows 11, x64 |
 | **Android** | [v1.2.0](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0) (versionCode 9) | [**N13-Download-Manager-Android-v1.2.0-release.apk**](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk) - 3.6 MB | Android 8.0 (API 26) or newer |
 
 <details>
@@ -57,10 +88,10 @@ they were cropped only to remove the system status and navigation bars.
 ```
 
 Per-file checksums are also published as
-[`N13-Download-Manager-Setup.exe.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.exe.sha256.txt),
-[`N13-Download-Manager-Setup.msi.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/N13-Download-Manager-Setup.msi.sha256.txt)
+[`N13-Download-Manager-Setup.exe.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.6/N13-Download-Manager-Setup.exe.sha256.txt),
+[`N13-Download-Manager-Setup.msi.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.6/N13-Download-Manager-Setup.msi.sha256.txt)
 and the combined
-[`SHA256SUMS.txt`](https://github.com/SOHAYB-N13/n13-download/releases/latest/download/SHA256SUMS.txt).
+[`SHA256SUMS.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.6/SHA256SUMS.txt).
 
 The EXE is the default per-user installer (with an optional all-users mode).
 The MSI is a genuine per-user x64 Windows Installer package for managed
@@ -82,61 +113,75 @@ and [Android signing](android/SIGNING.md).
 
 ## Features
 
-N13 turns a link into a managed download. Paste it, share it from Android, send it from the
-browser extension, or import a URL list. N13 probes the file, splits it into ranged parts when
-the server supports it, writes resumable part files, merges them on completion, and verifies
-the result by size and an optional MD5 or SHA-256 checksum.
+N13 turns a link into a managed download. Paste it, send it from the browser extension,
+share it from Android, or import a whole URL list. N13 probes the file, splits it into
+ranged parts when the server supports it, writes resumable state, and checks the finished
+file before publishing it.
 
-The Windows app is Python with a WebView GUI, terminal interface and tray icon. The Android app
-is Kotlin and Jetpack Compose with a foreground download service. Both share the same queue
-model: priorities, retries, bandwidth limits and recoverable transfers.
+The Windows app is Python with a WebView GUI, terminal interface and tray icon. The Android
+app is Kotlin and Jetpack Compose with a foreground download service. Both share the same
+queue model: priorities, retries, bandwidth limits and recoverable transfers. The detailed
+features below describe the Windows desktop; Android-specific behavior is covered in its
+[section](#android).
 
-**Transfers**
+### Download engine
 
-- Multi-part, multi-connection downloads with up to **64 connections** per download in manual mode.
-- **Smart connection mode** adapts the connection count to the file and server; manual mode uses
-  fixed threads.
-- Resume from part files when the server supports range requests, with retries, exponential
-  backoff, jitter and a delay cap.
-- Probe a URL for name, size, content type and range support before starting.
-- Verify finished files by size and by **MD5** or **SHA-256**.
-- Pause or cancel during the final merge without publishing a partial file; parts remain for resume.
+- **Adaptive or manual connections.** Smart mode adjusts concurrency to the server and
+  network; manual mode gives you fixed control up to **64 connections** per download.
+- **Range-aware resume.** Interrupted transfers continue from completed data when the server
+  supports range requests. Direct-write progress is checkpointed for recovery.
+- **Retries that back off.** Transient failures use bounded retries with exponential backoff,
+  jitter and a delay cap.
+- **Server-aware rate limiting.** A shared, cancellation-aware `429` / `Retry-After` cooldown
+  keeps workers from mounting a retry storm against a throttled origin.
+- **Integrity before completion.** A full-sized but incomplete result is rejected. Finished
+  files are checked by size and optional **MD5** or **SHA-256**; changing entity validators
+  never get spliced into an old partial download.
+- **Pause or cancel safely.** The final merge does not publish a partial file, and pause/cancel
+  preserves whatever can be resumed.
+- **Probe first.** See the filename, size and range support before committing the download.
 
-**Queue and limits**
+### Queue and bandwidth
 
-- One persistent queue with priorities, ordering, retry and remove actions.
-- Separate **Pause everything**, **Pause queue** and per-download pause controls.
-- Queue positions reflect the order downloads will actually start in.
-- Paused downloads stay paused after a restart; interrupted downloads are recovered.
-- Global bandwidth cap and per-download speed limits.
+- **A persistent priority queue.** Priorities, custom ordering, retries, removal and queue
+  positions that reflect the order tasks will actually start.
+- **Pause at every level.** Separate **Pause everything**, **Pause queue** and per-download
+  controls; paused transfers stay paused after a restart and interrupted work is recovered.
+- **Bandwidth controls.** Set a global cap or limit individual downloads, with a separate
+  night-time cap available to the scheduler.
+- **Live progress.** Per-task progress, speed, ETA, connection counts and server feedback update
+  in the UI as transfers run.
 
-**Organization and automation**
+### Organization and automation
 
 - **Groups** with their own folder, concurrency limit, time window and completion action.
-- **Categories** that route files by extension or content type, with per-category folder overrides.
+- **Categories** that route files by extension or content type, with per-category folder
+  overrides.
 - **Rules** matched on URL, filename, MIME type and size to set category, folder, priority and
   connection mode.
 - **Scheduler** with start/stop times, selected weekdays and a night-time speed cap.
 - **Batch downloads** from pasted lists, CSV/JSON/TXT files, numbered patterns (`file*.zip`) or
   regex scans.
-- Optional clipboard monitoring, auto-shutdown when the queue finishes, and update checks against
-  GitHub Releases with SHA-256 verification.
+- **Hands-free finishing:** optional clipboard monitoring, auto-shutdown when the queue
+  completes, and update checks against GitHub Releases with SHA-256 verification.
 
-**Browser integration**
+### Browser integration
 
 - Chrome extension with **Download with N13**, **Download page** and **Download selected links**.
-- A per-user `dldm://` protocol handler and a token-protected loopback relay, so links reach the
-  running instance instead of starting a second copy.
-- Extension creation and repair from the application, plus an optional one-click installer.
+- A per-user `dldm://` protocol handler and a token-protected loopback relay deliver links to
+  the running instance instead of launching a competing download.
+- Extension creation, repair and an optional one-click installer are built into the app.
 
-**Windows interface**
+### Windows experience
 
-- Frameless GUI with Dashboard, Downloads, Queue, History, Batch, Browser, Logs and Settings.
-- Eight themes: **Obsidian, Crimson, Midnight, Evergreen, Noir, Titanium, Arctic and Ivory**, with
-  preview cards, instant switching and a saved selection.
-- Rich terminal interface, one-shot CLI downloads and a system tray icon.
-- 62 selectable locales with native names and RTL layout support.
-- Keyboard navigation and screen-reader-aware list rows.
+- **A complete workspace:** Dashboard, Downloads, Queue, History, Batch, Browser, Logs and
+  Settings in a frameless GUI.
+- **Eight themes:** Obsidian, Crimson, Midnight, Evergreen, Noir, Titanium, Arctic and Ivory,
+  with preview cards, instant switching and a saved selection.
+- **Flexible control:** terminal interface, one-shot CLI downloads, system tray and keyboard
+  navigation.
+- **Built for everyone:** 62 selectable locales with native names, RTL layout support, and
+  screen-reader-aware interaction.
 
 ## Android
 
@@ -147,7 +192,7 @@ model: priorities, retries, bandwidth limits and recoverable transfers.
 - Queue, history, task details, categories, priorities, per-task speed caps, duplicate policies,
   pause/resume/retry, notifications and an in-app update check.
 - **Open Folder** uses document URIs, so it does not crash with `file://` URI exposure.
-- Eight Windows palettes plus a **System** option, with a preview-based theme picker.
+- Eight coordinated palettes plus a **System** option, with a preview-based theme picker.
 - Searchable 62-locale language selector with native names and RTL/LTR support.
 - v1.2.0 fixes MIUI and Android 10 force-dark inverting near-black text on the light themes.
 
@@ -159,9 +204,27 @@ model: priorities, retries, bandwidth limits and recoverable transfers.
 
 ## Quick start
 
+### Windows
+
+1. Download the [**EXE installer**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.6/N13-Download-Manager-Setup.exe)
+   and run it. For managed deployments, the
+   [**MSI installer**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.6/N13-Download-Manager-Setup.msi)
+   provides the same per-user app through Windows Installer.
+2. The installer registers the `dldm://` protocol for the current user; the EXE also offers an
+   optional all-users mode. If Microsoft Edge WebView2 is missing, setup offers its official
+   download page.
+3. Launch **N13** from the Start menu.
+4. Paste a URL into **New download**. N13 probes the file and shows its name, size and category.
+   Choose a folder, connection mode, thread count and an optional checksum, then start it.
+5. Use **Downloads** or **Queue** to pause, resume, retry, prioritize and reorder. **History**
+   keeps completed and failed records; **Logs** shows what the application did.
+
+Only install one format at a time. Both installers and their uninstallers keep your data in
+`%LOCALAPPDATA%\N13`; switching from EXE to MSI requires uninstalling the first copy.
+
 ### Android
 
-1. Download the signed APK on your device.
+1. Download the [signed APK](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk) on your device.
 2. Allow installation from your browser or file manager when prompted.
 3. Open N13 and paste a link, share one to N13, or import a batch.
 4. Use **Downloads**, **Batch**, **History** and **Settings** to manage transfers, review
@@ -170,19 +233,6 @@ model: priorities, retries, bandwidth limits and recoverable transfers.
 Android 8.0 or newer is required. The APK is distributed through GitHub Releases, not a store.
 Builds from v1.1.3 onward share the release key and upgrade in place. The old v1.0.0
 debug-signed build must be uninstalled first.
-
-### Windows
-
-1. Download **`N13-Download-Manager-Setup.exe`** and run it.
-2. The installer registers the `dldm://` protocol for the current user. If Microsoft Edge
-   WebView2 is missing, it offers the official download page.
-3. Launch **N13** from the Start menu.
-4. Paste a URL into **New download**. N13 probes the file and shows its name, size and category.
-   Choose a folder, connection mode, thread count and an optional checksum, then start it.
-5. Use **Downloads** or **Queue** to pause, resume, retry, prioritise and reorder. **History**
-   keeps completed and failed records; **Logs** shows what the application did.
-
-The installer and uninstaller keep your data in `%LOCALAPPDATA%\N13`.
 
 ## System requirements
 
@@ -195,18 +245,19 @@ The installer and uninstaller keep your data in `%LOCALAPPDATA%\N13`.
 
 ## Build from source
 
-```bash
+```powershell
 git clone https://github.com/SOHAYB-N13/n13-download.git
 cd n13-download
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 
 python d.py --gui     # graphical interface
 python d.py           # terminal interface
 ```
 
 Python 3.10+ is required to run from source. The packaged Windows build bundles its own runtime.
+To build the Windows EXE and MSI, follow the [packaging guide](PACKAGING.md).
 
 ### Android
 
@@ -274,6 +325,8 @@ Running `python d.py` with no arguments opens the interactive terminal interface
 ### Known limitations
 
 - **Windows is the only supported desktop platform.** There are no macOS or Linux builds.
+- **Windows binaries are not code-signed yet.** SmartScreen may show a warning; the published
+  SHA-256 hashes let you verify the EXE and MSI before installation.
 - **Speed and resume depend on the server.** Parallel connections and resuming require HTTP
   range support; N13 does not promise a particular transfer speed.
 - **The Windows GUI needs WebView2.** Without it, the desktop GUI reports the missing runtime
@@ -290,6 +343,7 @@ Running `python d.py` with no arguments opens the interactive terminal interface
 
 ## Documentation
 
+- [Release notes](RELEASE_NOTES.md)
 - [Packaging and release guide](PACKAGING.md)
 - [Queue design](docs/QUEUE.md) - [Groups and projects](docs/PROJECTS.md)
 - [Auto-shutdown](docs/AUTO_SHUTDOWN.md) - [Update system](docs/UPDATE_SYSTEM.md)
@@ -308,6 +362,7 @@ node --test tests/frontend/*.mjs tests/extension/*.mjs
 
 If you change the browser extension, keep `extension/` and `chrome_extension/` in sync.
 Security issues should be reported privately - see [SECURITY.md](SECURITY.md).
+If N13 saves you time, starring the repository helps other users discover it.
 
 ## License
 
