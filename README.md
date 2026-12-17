@@ -19,19 +19,23 @@ resume, schedules, batch downloads, checksum verification and browser integratio
 
 | Windows desktop | Android |
 | --- | --- |
-| <img src="assets/screenshots/downloads-dark.png" alt="Windows Downloads workspace with summary cards, filters and live download rows" width="600"><br><sub><b>Downloads</b> - Windows</sub> | <img src="assets/screenshots/android/downloads-english.jpg" alt="Android Downloads screen in English with the Crimson theme" width="240"><br><sub><b>Downloads</b> - Android, Crimson theme</sub> |
-| <img src="assets/screenshots/batch-dark.png" alt="Windows Batch screen with URL list and pattern scan tabs" width="600"><br><sub><b>Batch</b> - Windows</sub> | <img src="assets/screenshots/android/batch-english.jpg" alt="Android Batch screen in English with URL list and pattern tabs" width="240"><br><sub><b>Batch</b> - Android</sub> |
-| <img src="assets/screenshots/history-dark.png" alt="Windows History screen with completed and failed downloads" width="600"><br><sub><b>History</b> - Windows</sub> | <img src="assets/screenshots/android/history-english.jpg" alt="Android History screen in English" width="240"><br><sub><b>History</b> - Android</sub> |
+| <img src="assets/screenshots/downloads-dark.png" alt="Windows Downloads workspace in Crimson with summary cards, scheduled downloads and live transfer rows" width="600"><br><sub><b>Downloads</b> - Windows, Crimson theme</sub> | <img src="assets/screenshots/android/downloads-english.jpg" alt="Android Downloads screen in English with the Crimson theme" width="240"><br><sub><b>Downloads</b> - Android, Crimson theme</sub> |
+| <img src="assets/screenshots/batch-dark.png" alt="Windows Batch download screen with URL list and Pattern scan tabs" width="600"><br><sub><b>Batch</b> - Windows, Crimson theme</sub> | <img src="assets/screenshots/android/batch-english.jpg" alt="Android Batch screen in English with URL list and pattern tabs" width="240"><br><sub><b>Batch</b> - Android</sub> |
+| <img src="assets/screenshots/history-dark.png" alt="Windows History screen with completed and failed downloads, categories and row actions" width="600"><br><sub><b>History</b> - Windows, Crimson theme</sub> | <img src="assets/screenshots/android/history-english.jpg" alt="Android History screen in English" width="240"><br><sub><b>History</b> - Android</sub> |
 
-Android screenshots are real captures from the signed v1.2.0 build on a Redmi 8 running
-Android 10. They were cropped only to remove the system status and navigation bars.
+Windows screenshots are fresh 1440×900 captures of the v1.5.6 interface in the
+Crimson and Arctic themes with representative demo data. Android screenshots
+are real captures from the signed v1.2.0 build on a Redmi 8 running Android 10;
+they were cropped only to remove the system status and navigation bars.
 
 <details>
 <summary><b>More Windows views</b></summary>
 
-| Dashboard | Downloads - light |
+| Dashboard | Queue |
 | --- | --- |
-| <img src="assets/screenshots/dashboard-dark.png" alt="Windows Dashboard with download, speed, network and storage summaries" width="420"> | <img src="assets/screenshots/downloads-light.png" alt="Windows Downloads workspace in the light theme" width="420"> |
+| <img src="assets/screenshots/dashboard-dark.png" alt="Windows Dashboard with download, live speed and network, storage, current downloads and recent activity" width="420"> | <img src="assets/screenshots/queue-dark.png" alt="Windows Queue with running downloads, a priority-ordered waiting list and resource suggestions" width="420"> |
+| Downloads — Arctic light | Settings |
+| <img src="assets/screenshots/downloads-light.png" alt="Windows Downloads workspace in the Arctic light theme" width="420"> | <img src="assets/screenshots/settings-dark.png" alt="Windows Settings showing the eight Obsidian, Crimson, Midnight, Evergreen, Noir, Titanium, Arctic and Ivory themes" width="420"> |
 
 </details>
 

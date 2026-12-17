@@ -17,12 +17,18 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "ui" / "frontend"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from core.version import get_version
+
+APP_VERSION = get_version()
 
 CHROME_CANDIDATES = [
     Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
@@ -178,14 +184,20 @@ ANALYTICS = {
 QUEUE_STATUS = {"paused": False, "scheduler_gate": False, "max_concurrent": 3,
                 "active": 2, "waiting": 2}
 
-SYSTEM_STATS = {"cpu": 12.4, "memory_used": 5_368_709_120, "memory_total": 17_179_869_184,
-                "disk_free": 214_748_364_800, "net_down": 60_355_584, "net_up": 1_048_576}
+SYSTEM_STATS = {
+    "cpu_percent": 12.4, "ram_percent": 31.2,
+    "disk_free": 214_748_364_800, "disk_free_display": "200.0 GB",
+    "disk_total": 536_870_912_000, "disk_total_display": "500.0 GB",
+    "disk_used": 322_122_547_200, "disk_used_display": "300.0 GB",
+    "disk_percent": 60.0, "disk_known": True,
+    "session_downloaded": 8_912_896_000, "session_downloaded_display": "8.3 GB",
+}
 
 AUTO_SHUTDOWN = {"state": "Disabled", "enabled": False, "seconds_remaining": 0,
                  "countdown_seconds": 60}
 
-UPDATE_STATE = {"state": "idle", "available": False, "current": "1.4.7",
-                "latest": "1.4.7", "progress": 0}
+UPDATE_STATE = {"state": "idle", "available": False, "current": APP_VERSION,
+                "latest": APP_VERSION, "progress": 0}
 
 SCHEDULED = [
     {"id": "s1", "status": "scheduled", "due_at": NOW + 7200,
@@ -207,7 +219,7 @@ def _stub(theme: str, lang: str) -> str:
         "downloads": DOWNLOADS, "history": HISTORY, "settings": settings,
         "projects": PROJECTS, "stats": STATS, "analytics": ANALYTICS,
         "queue": QUEUE_STATUS, "sys": SYSTEM_STATS, "as": AUTO_SHUTDOWN,
-        "update": UPDATE_STATE, "scheduled": SCHEDULED,
+        "version": APP_VERSION, "update": UPDATE_STATE, "scheduled": SCHEDULED,
         "theme": {"theme": theme, "accent": "#C42B3F", "sidebarCollapsed": False},
     }
     # Raw string: this block is JavaScript.  Without `r`, Python ate the
@@ -244,14 +256,14 @@ def _stub(theme: str, lang: str) -> str:
     get_history: fn("get_history", D.history),
     get_settings: fn("get_settings", D.settings),
     get_theme_config: fn("get_theme_config", D.theme),
-    get_version: fn("get_version", "1.4.7"),
+    get_version: fn("get_version", D.version),
     get_stats: fn("get_stats", D.stats),
     get_system_stats: fn("get_system_stats", D.sys),
     get_analytics: fn("get_analytics", D.analytics),
     get_update_settings: fn("get_update_settings", {auto_check: true}),
     get_update_state: fn("get_update_state", D.update),
     scheduler_status: fn("scheduler_status", {enabled: false, next_window: ""}),
-    live_server_status: fn("live_server_status", {running: false, port: 6868}),
+    live_server_status: fn("live_server_status", {running: true, host: "127.0.0.1", port: 6868}),
     clipboard_status: fn("clipboard_status", {enabled: true, last_url: ""}),
     get_queue_status: fn("get_queue_status", D.queue),
     get_projects: fn("get_projects", D.projects),
@@ -356,7 +368,9 @@ def drive(page_file: Path, page: str, out_png: Path, width: int, height: int,
         "--screenshot=" + str(out_png),
         tmp.as_uri(),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    proc = subprocess.run(
+        cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=120
+    )
     tmp.unlink(missing_ok=True)
     return proc.stderr or ""
 
