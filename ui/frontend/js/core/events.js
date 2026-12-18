@@ -137,6 +137,12 @@ const Events = {
       app._renderExtPill();
       Components.toast(I18N.t("toast.link_captured", "Link captured"), I18N.t("toast.link_captured_msg", "Received from browser extension"), "info");
       app.openNewDownload(evt.url);
+    } else if (evt.type === "extension_activity") {
+      // An autostart delivery is queued directly, but it is still proof that
+      // the extension reached our authenticated live server.
+      app.state.extLastSeen = Date.now();
+      app.state.serverStatusError = false;
+      app._renderExtPill();
     } else if (evt.type === "clipboard_url") {
       app._onClipboardLink(evt.url);
     } else if (evt.type === "navigate") {

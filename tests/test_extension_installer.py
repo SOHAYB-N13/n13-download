@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -127,6 +127,62 @@ class ControlRefIdentityTest(unittest.TestCase):
         b.AutomationId = "1"
         b.ClassName = "Button"
         self.assertNotEqual(ControlRef(a).identity_key(), ControlRef(b).identity_key())
+
+
+class InstallWorkflowTest(unittest.TestCase):
+    """The UI button must not report success if native-messaging setup failed."""
+
+    def _run(self, verified, registered=True, register_error=None):
+        import browser.extension_installer as installer
+
+        ext_dir = Path(r"C:\Users\N13\AppData\Local\Programs\N13 Download Manager\_internal\chrome_extension")
+        mocks = dict(
+            discover_extension_dir=MagicMock(return_value=ext_dir),
+            ensure_chrome_running=MagicMock(return_value=100),
+            open_extensions_page=MagicMock(),
+            ensure_developer_mode=MagicMock(return_value=object()),
+            chrome_window_ref=MagicMock(return_value=object()),
+            click_load_unpacked=MagicMock(return_value=object()),
+            detect_folder_picker=MagicMock(return_value=object()),
+            enter_extension_path=MagicMock(),
+            click_select_folder=MagicMock(),
+            verify_extension_installed=MagicMock(return_value=verified),
+        )
+        with patch.multiple(installer, **mocks):
+            if register_error is not None:
+                reg = patch("browser.protocol.register_native_host", side_effect=register_error)
+            else:
+                reg = patch("browser.protocol.register_native_host", return_value=registered)
+            with reg as register:
+                result = installer.install_extension()
+        return result, register
+
+    def test_successful_verification_refreshes_native_host_allowed_origins(self):
+        result, register = self._run({"extension_id": "abc", "enabled": True})
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["enabled"])
+        self.assertTrue(result["native_host_registered"])
+        register.assert_called_once_with()
+
+    def test_disabled_extension_is_not_reported_as_success(self):
+        result, register = self._run({"extension_id": "abc", "enabled": False})
+        self.assertFalse(result["ok"])
+        self.assertIn("disabled", result["error"].lower())
+        register.assert_not_called()
+
+    def test_native_host_registration_false_is_not_reported_as_success(self):
+        result, register = self._run({"extension_id": "abc", "enabled": True}, registered=False)
+        self.assertFalse(result["ok"])
+        self.assertIn("native messaging host", result["error"].lower())
+        register.assert_called_once_with()
+
+    def test_native_host_registration_exception_is_not_reported_as_success(self):
+        result, register = self._run(
+            {"extension_id": "abc", "enabled": True}, register_error=OSError("registry denied")
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("could not be registered", result["error"].lower())
+        register.assert_called_once_with()
 
 
 if __name__ == "__main__":

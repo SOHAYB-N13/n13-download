@@ -123,7 +123,19 @@ foreach ($required in @(
     "_internal\assets\icons\themes\n13-obsidian-256.png"
 )) {
     $path = Join-Path $bundle $required
-    if (!(Test-Path -LiteralPath $path)) { throw "Bundle is missing required resource: $required" }
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "Bundle is missing required file resource: $required"
+    }
+}
+
+# A directory named manifest.json would pass Test-Path but cannot be loaded by
+# Chrome.  Validate the complete packaged extension tree with the same production
+# validator used by install/repair, including every manifest-referenced file.
+$python = Join-Path $Root ".venv\Scripts\python.exe"
+$extensionValidator = "from browser.extension_locator import validate_extension_dir as v; from pathlib import Path; import sys; ok, why = v(Path(sys.argv[1])); print(why); raise SystemExit(0 if ok else 1)"
+& $python -c $extensionValidator (Join-Path $internalRoot "extension")
+if ($LASTEXITCODE -ne 0) {
+    throw "Packaged extension template failed validation (see message above)."
 }
 
 $expectedVersion = (Get-Content -LiteralPath (Join-Path $Root "build\version.txt") -Raw).Trim()

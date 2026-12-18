@@ -519,25 +519,88 @@ class ProtocolRegistrationTest(unittest.TestCase):
 
     # ── native messaging host launcher (same root cause) ────────────────── #
 
+    def test_windows_unpacked_id_matches_chrome_159_observed_id(self):
+        """Chrome on Windows hashes UPPER(path)+backslash as UTF-16LE."""
+        protocol = load_protocol_module(FakeWinreg())
+        installed = Path(
+            r"C:\Users\N13\AppData\Local\Programs\N13 Download Manager"
+            r"\_internal\chrome_extension"
+        )
+        ids = protocol._unpacked_extension_ids(installed)
+        self.assertIn("noafaolmecpjdcfickignknmoaonjiip", ids)
+        self.assertEqual(len(ids), len(set(ids)))
+
     def test_native_host_launcher_uses_the_app_when_installed(self):
         fake = FakeWinreg()
         protocol = load_protocol_module(fake)
         with tempfile.TemporaryDirectory() as tmp:
-            protocol._native_host_dir = lambda: Path(tmp)
-            with simulated_install(INSTALL_CASES[3]):
+            installed = Path(tmp) / "Programs" / "N13 Download Manager" / "N13.exe"
+            installed.parent.mkdir(parents=True)
+            installed.write_bytes(b"MZ")
+            host_dir = Path(tmp) / "profile" / "native_host"
+            protocol._native_host_dir = lambda: host_dir
+            with simulated_install(str(installed)):
                 with mock.patch.object(protocol, "_discover_loaded_extension_ids",
                                        return_value=[]):
                     self.assertTrue(protocol.register_native_host())
-            bat = (Path(tmp) / "n13_native_host.bat").read_text(encoding="utf-8")
+            bat = (host_dir / "n13_native_host.bat").read_text(encoding="utf-8")
 
-        self.assertIn(f'"{INSTALL_CASES[3]}" --native-host', bat)
+        self.assertIn(f'"{installed}" --native-host', bat)
         for token in ("python.exe", "pythonw.exe", "dldm_handler", "n13_entry.py"):
             self.assertNotIn(token, bat.lower())
         self.assertEqual(
             fake.get(FakeWinreg.HKEY_CURRENT_USER,
                      r"Software\Google\Chrome\NativeMessagingHosts\com.n13.download_manager"),
-            str(Path(tmp) / "com.n13.download_manager.json"),
+            str(host_dir / "com.n13.download_manager.json"),
         )
+
+    def test_frozen_native_host_does_not_require_absent_source_script(self):
+        """Regression: PyInstaller has no loose browser/native_host.py."""
+        fake = FakeWinreg()
+        protocol = load_protocol_module(fake)
+        with tempfile.TemporaryDirectory() as tmp:
+            installed = Path(tmp) / "Programs" / "N13 Download Manager" / "N13.exe"
+            installed.parent.mkdir(parents=True)
+            installed.write_bytes(b"MZ")
+            frozen_root = Path(tmp) / "Programs" / "N13 Download Manager" / "_internal"
+            frozen_root.mkdir(parents=True)
+            host_dir = Path(tmp) / "profile" / "native_host"
+            protocol._native_host_dir = lambda: host_dir
+            with simulated_install(str(installed)):
+                with mock.patch.object(protocol, "_project_root", return_value=frozen_root), \
+                     mock.patch.object(protocol, "_discover_loaded_extension_ids",
+                                       return_value=[]):
+                    self.assertFalse((frozen_root / "browser" / "native_host.py").exists())
+                    self.assertTrue(protocol.register_native_host())
+
+            bat = (host_dir / "n13_native_host.bat").read_text(encoding="utf-8")
+            manifest = json.loads(
+                (host_dir / "com.n13.download_manager.json").read_text(encoding="utf-8")
+            )
+        self.assertIn(f'"{installed}" --native-host', bat)
+        self.assertNotIn("python", bat.lower())
+        self.assertEqual(manifest["path"], str(host_dir / "n13_native_host.bat"))
+        self.assertEqual(manifest["type"], "stdio")
+        self.assertTrue(manifest["allowed_origins"])
+        for path in (
+            r"Software\Google\Chrome\NativeMessagingHosts\com.n13.download_manager",
+            r"Software\Microsoft\Edge\NativeMessagingHosts\com.n13.download_manager",
+        ):
+            self.assertEqual(
+                fake.get(FakeWinreg.HKEY_CURRENT_USER, path),
+                str(host_dir / "com.n13.download_manager.json"),
+            )
+
+    def test_frozen_native_host_reports_missing_executable(self):
+        fake = FakeWinreg()
+        protocol = load_protocol_module(fake)
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "does-not-exist" / "N13.exe"
+            protocol._native_host_dir = lambda: Path(tmp) / "host"
+            with simulated_install(str(missing)):
+                self.assertFalse(protocol.register_native_host())
+            self.assertEqual(fake.set_calls, 0)
+            self.assertFalse((Path(tmp) / "host" / "n13_native_host.bat").exists())
 
 
 class EntryPointTest(unittest.TestCase):
@@ -785,6 +848,35 @@ time.sleep(0.8)
         self.assertIn(f'del "{url_file}"', bat)
         self.assertEqual(captured["child"]["argv"],
                          ["--gui", "--url-file", str(url_file)])
+
+    def test_frozen_native_host_launches_installed_exe_directly(self):
+        """Packaged --native-host must launch N13.exe, not a missing d.py."""
+        module = self._load_handler()
+        with tempfile.TemporaryDirectory() as tmp:
+            install = Path(tmp) / "N13 Download Manager"
+            exe = install / "N13.exe"
+            install.mkdir()
+            exe.write_bytes(b"MZ")
+            url_file = Path(tmp) / "pending-url.txt"
+            url_file.write_text("https://example.com/file.zip", encoding="utf-8")
+            calls = []
+
+            def fake_popen(args, **kwargs):
+                calls.append((list(args), kwargs))
+                return object()
+
+            with mock.patch.object(sys, "frozen", True, create=True), \
+                 mock.patch.object(module.subprocess, "Popen", fake_popen):
+                module._launch_n13(install / "_internal", str(exe), url_file=url_file)
+
+        self.assertEqual(len(calls), 1)
+        args, kwargs = calls[0]
+        self.assertEqual(args, [str(exe), "--gui", "--url-file", str(url_file)])
+        self.assertNotIn("d.py", " ".join(args).lower())
+        self.assertNotIn("cmd", " ".join(args).lower())
+        self.assertEqual(kwargs["cwd"], str(install))
+        self.assertTrue(kwargs["creationflags"] & module.subprocess.CREATE_NO_WINDOW)
+        self.assertFalse(kwargs["creationflags"] & module.subprocess.CREATE_NEW_CONSOLE)
 
     def test_launch_source_never_requests_a_visible_console(self):
         """Source-level guard, so the flag cannot come back unnoticed.

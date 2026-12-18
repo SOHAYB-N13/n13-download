@@ -91,12 +91,34 @@ def install_extension(emit: Optional[Callable[[str], None]] = None,
 
         stage("Verifying installation...")
         result = verify_extension_installed(hwnd, ext_dir, EXTENSION_DISPLAY_NAME, emit, root=page_root)
+        if not result.get("enabled"):
+            raise ChromeAutomationError("The extension was loaded in Chrome, but it is disabled.")
+
+        # The first registration happened at app startup, before Chrome had
+        # written the newly-loaded extension to its Preferences.  Re-register
+        # now so the host's allowed_origins includes the real browser ID as
+        # well as the path-derived candidates.  A failed registry write is an
+        # installation failure, never a false success.
+        try:
+            from browser.protocol import register_native_host
+
+            registered = register_native_host()
+        except Exception as exc:
+            if emit is not None:
+                emit(f"{TAG} Native host registration error: {exc!r}")
+            registered = False
+        if not registered:
+            raise ChromeAutomationError(
+                "The extension was loaded in Chrome, but the native messaging host "
+                "could not be registered. Restart N13 and try again."
+            )
 
         return {
             "ok": True,
             "extension_dir": str(ext_dir),
             "extension_id": result.get("extension_id", ""),
             "enabled": bool(result.get("enabled")),
+            "native_host_registered": True,
         }
     except (ExtensionLocatorError, ChromeAutomationError) as exc:
         message = str(exc).replace(f"{TAG} ", "")

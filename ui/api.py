@@ -2096,6 +2096,11 @@ class Api(ProjectsApiMixin):
                 "message": reason,
             })
             return True
+        # Autostart deliveries are queued directly and do not emit browser_url
+        # (which opens the New Download dialog).  They are still authenticated
+        # contact from the extension, so let the status pill record the capture
+        # instead of leaving it stuck on "Waiting for extension".
+        self._event_queue.put_nowait({"type": "extension_activity"})
         if task_id in before:
             log.info("[browser] Extension link already in the queue as task %s: %s",
                      task_id, redact_secrets(url))

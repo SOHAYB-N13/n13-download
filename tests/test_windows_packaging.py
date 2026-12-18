@@ -13,9 +13,12 @@ the architectural guarantees that a future edit could silently break:
 
 from __future__ import annotations
 
+import ast
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 ISS = (ROOT / "installer" / "N13-Setup.iss").read_text(encoding="utf-8")
@@ -145,6 +148,57 @@ def test_bundle_excludes_local_extension_tokens_and_includes_theme_icons():
     assert "assets\", \"icon.png" in SPEC
     assert "Bundle contains local extension configuration" in BUILD
     assert "_internal\\assets\\icons\\themes\\n13-crimson.ico" in BUILD
+
+
+def test_extension_files_map_to_destination_directories_not_named_folders():
+    """Regression v1.5.6: filename destinations produced manifest.json/ dirs."""
+    tree = ast.parse(SPEC)
+    function = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_extension_datas"
+    )
+    module = ast.Module(
+        body=[ast.Import(names=[ast.alias(name="os")]), function],
+        type_ignores=[],
+    )
+    namespace = {"ROOT": str(ROOT)}
+    exec(compile(ast.fix_missing_locations(module), "n13.spec", "exec"), namespace)
+    entries = namespace["_extension_datas"]()
+    assert entries
+    destinations = {Path(src).name: dest for src, dest in entries}
+    assert destinations["manifest.json"] == "extension"
+    assert destinations["background.js"] == "extension"
+    assert destinations["i18n.js"] == "extension/shared"
+    for src, destination in entries:
+        relative = Path(src).relative_to(ROOT / "extension")
+        expected_parent = relative.parent.as_posix()
+        expected = "extension" if expected_parent == "." else f"extension/{expected_parent}"
+        assert destination == expected, (src, destination, expected)
+        assert Path(src).name.lower() != "token.json"
+        assert not Path(src).name.lower().endswith(".token.json")
+    # PyInstaller copies the file into the destination directory under its
+    # basename; it must never be asked to create a directory named after it.
+    assert all(not destination.endswith(Path(src).name) for src, destination in entries)
+
+
+def test_committed_bundle_template_is_a_valid_loadable_extension():
+    template = ROOT / "dist" / "N13" / "_internal" / "extension"
+    if not template.exists():
+        pytest.skip("production bundle has not been built")
+    from browser.extension_locator import validate_extension_dir
+
+    assert (template / "manifest.json").is_file(), "manifest.json must be a file, not a directory"
+    ok, reason = validate_extension_dir(template)
+    assert ok, reason
+    assert (template / "shared" / "i18n.js").is_file()
+
+
+def test_release_build_gate_validates_extension_tree_not_just_existence():
+    assert "validate_extension_dir" in BUILD
+    assert '$extensionValidator = "from browser.extension_locator import validate_extension_dir' in BUILD
+    assert "v(Path(sys.argv[1]))" in BUILD
+    assert "Test-Path -LiteralPath $path -PathType Leaf" in BUILD
+    assert "Packaged extension template failed validation" in BUILD
 
 
 def test_build_script_preserves_unrelated_release_assets():

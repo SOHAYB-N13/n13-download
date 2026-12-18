@@ -61,6 +61,23 @@ def _launch_n13(project_root: Path, python_exe: str, url_file: Optional[Path] = 
     and the ``dldm://<url>`` flow so the browser extension can always reach the
     authenticated local API after startup.
     """
+    # Packaged native host: sys.executable is the installed N13.exe and d.py
+    # does not exist as a loose file.  Launch the GUI mode of the same EXE
+    # directly; wrapping it in a Python script command only works in a source
+    # checkout and made native-messaging "launch" fail in the installed app.
+    if getattr(sys, "frozen", False):
+        args = [str(python_exe), "--gui"]
+        if url_file:
+            args.extend(["--url-file", str(url_file)])
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen(
+            args,
+            creationflags=creationflags,
+            cwd=str(Path(python_exe).resolve().parent),
+            close_fds=True,
+        )
+        return
+
     main_script = project_root / "d.py"
     if sys.platform == "win32":
         bat_path = Path(tempfile.gettempdir()) / f"dldm_run_{uuid.uuid4().hex}.bat"

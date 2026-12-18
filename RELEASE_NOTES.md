@@ -1,6 +1,74 @@
 # N13 Download Manager — Release notes
 
+## v1.5.7 — Browser extension installation hotfix
+
+**Browser extension installation is fixed. This hotfix restores the installed
+Windows app’s one-click Chrome workflow and its connection to the extension.**
+
+### Root causes and fixes
+
+- **Broken extension payload in v1.5.6:** the new PyInstaller data filter passed
+  each full filename as the destination folder. The installed template
+  contained directories named `manifest.json/`, `background.js/`, etc., so
+  installation stopped at Stage 1 with “manifest.json missing”. Files now map
+  to destination directories again; machine-local `token.json` remains
+  excluded.
+- **Frozen native-host registration:** the guard required a loose
+  `browser/native_host.py`, which no installed PyInstaller build ships. The
+  frozen path now checks the real `N13.exe` and registers its per-user host
+  launcher (`N13.exe --native-host`). Chrome and Edge HKCU keys are written.
+- **Packaged launch action:** the native host built a source-only
+  `python d.py --gui` command. It now launches the installed `N13.exe --gui`
+  directly, with no Python or repository dependency.
+- **Chrome 159 extension origin:** Windows derives the unpacked ID from
+  SHA-256 of the uppercased path plus trailing backslash in UTF-16LE. The host
+  manifest now includes that ID; installation also re-registers the host after
+  Chrome records the loaded extension.
+- **Truthful completion and focus handoff:** a disabled extension or failed
+  native-host registration is reported as failure. `focus_window` now reaches
+  its documented fallbacks when Windows raises a foreground-lock error.
+- **Stale “Waiting for extension” status:** an autostart delivery now emits
+  `extension_activity`, so the pill changes to “Extension connected” after an
+  authenticated link is received.
+- **Packaging gate:** every build validates the complete installed extension
+  tree with the production manifest/file validator, not just path existence.
+
+### Validation
+
+- Reproduced the real installed v1.5.6 failure, then uninstalled it and tested
+  the newly built v1.5.7 EXE installed over it and re-tested with an isolated
+  `%LOCALAPPDATA%` and Chrome 159.0.8154.59. **Edge was not installed on the
+  test machine**, so Edge was verified only through its native-host registry
+  entry and allowed origins, not with a live Edge run.
+- Through the actual installed N13 Browser UI, Chrome loaded the extension from
+  the installed `_internal\chrome_extension`, enabled it, and reported
+  “Extension installed successfully”. Reinstall produced the same success.
+  Native-messaging `ping` returned `{ok:true,pong:true}`; `launch` returned
+  `{ok:true,launched:true}` and started the installed `N13.exe --gui` with no
+  repository or separate Python. A real browser link was accepted and
+  downloaded with matching 2,004,800-byte size and SHA-256; the UI changed to
+  “Extension connected”.
+- EXE upgrade, clean reinstall and uninstall, plus final MSI install/uninstall,
+  all succeeded. All 82 real user-data files and the unrelated preservation
+  marker stayed unchanged. Android was not modified.
+- **Tests:** Python **1,658 passed, 1 skipped, 68 subtests passed** (15
+  warnings); JavaScript **396 passed, 0 failed**. Regression tests cover
+  packaging, native host, launcher, Chrome ID, truthful installer results and
+  extension status events. Real config/history hashes stayed unchanged during
+  the full suite.
+
+### Install
+
+- **EXE — `N13-Download-Manager-Setup.exe`, 26,248,075 bytes**
+  - SHA-256: `1ed57936d4501309b319e8a22f005e2532bc6639ef58e5001a6174f575f376f9`
+- **MSI — `N13-Download-Manager-Setup.msi`, 27,009,800 bytes**
+  - SHA-256: `a08e7bd051feffd2117401776d8466b54c1c4d40755953435bbbb67206b9a7d6`
+- Per-file checksum files and `SHA256SUMS.txt` are attached to the release.
+
 ## v1.5.6 — Engine reliability, refreshed Windows experience, EXE + MSI
+
+> **Known issue:** v1.5.6 packages the browser extension template incorrectly;
+> use v1.5.7 for a working extension installer.
 
 This Windows release hardens the adaptive download engine, finishes the
 theme-aware Windows visual refresh, and adds a genuine Windows Installer (MSI)

@@ -103,6 +103,24 @@ class BrowserDeliveryTest(unittest.TestCase):
         self.assertTrue(self._toasts(self.api.poll_events()),
                         "a duplicate delivery must still tell the user something")
 
+    def test_autostart_delivery_marks_extension_activity_for_the_status_pill(self):
+        self.api._browser_callback(URL, autostart=True)
+        events = self.api.poll_events()
+        self.assertEqual(
+            sum(e.get("type") == "extension_activity" for e in events), 1, events
+        )
+        self.assertFalse(
+            any(e.get("type") == "browser_url" for e in events),
+            "an autostart must not pop up the manual New Download dialog",
+        )
+        _drain(self.api)
+        self.api._browser_callback(URL, autostart=True)
+        duplicate_events = self.api.poll_events()
+        self.assertEqual(
+            sum(e.get("type") == "extension_activity" for e in duplicate_events), 1,
+            "a repeated delivery also proves the authenticated extension is alive",
+        )
+
     def test_unqueueable_delivery_is_reported_and_still_handled(self):
         """A failure must not be left for the Live Server to act on.
 

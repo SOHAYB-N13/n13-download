@@ -74,7 +74,14 @@ def _extension_datas():
                 continue
             full = os.path.join(dirpath, filename)
             relative = os.path.relpath(full, source).replace(os.sep, "/")
-            datas.append((full, "extension/" + relative))
+            # PyInstaller's second tuple item is the destination *directory*,
+            # not the destination filename.  Using the complete relative path
+            # here created directories named background.js/, manifest.json/,
+            # etc. in the installed bundle, so extension installation failed
+            # with "manifest.json missing" at stage 1.
+            parent = os.path.dirname(relative)
+            destination = "extension/" + parent if parent else "extension"
+            datas.append((full, destination))
     return datas
 
 

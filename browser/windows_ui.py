@@ -391,7 +391,14 @@ def focus_window(hwnd: Optional[int]) -> bool:
             except Exception:
                 pass
         try:
-            win32gui.SetForegroundWindow(hwnd)
+            # SetForegroundWindow raises pywintypes.error (instead of returning
+            # False) when Windows' foreground lock denies the request.  Let the
+            # documented fallbacks below try; an exception here used to abort
+            # focus_window before the Alt-key nudge or SwitchToThisWindow ran.
+            try:
+                win32gui.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
         finally:
             if attached:
                 try:
@@ -402,7 +409,10 @@ def focus_window(hwnd: Optional[int]) -> bool:
         if win32gui.GetForegroundWindow() != hwnd:
             win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
             win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
-            win32gui.SetForegroundWindow(hwnd)
+            try:
+                win32gui.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
         # Fallback A: UIA SetFocus on the window element.
         if win32gui.GetForegroundWindow() != hwnd:
             try:

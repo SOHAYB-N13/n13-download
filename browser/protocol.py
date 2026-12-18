@@ -137,10 +137,13 @@ def _native_host_dir() -> Path:
 def _unpacked_extension_ids(ext_dir: Path) -> list[str]:
     """Candidate extension IDs Chrome derives for an *unpacked* extension.
 
-    Chrome computes the ID as the first 32 hex chars of SHA-256 over the
-    absolute path, mapped 0-9a-f → a-p.  Case handling differs across
-    platforms/versions, so we register both the native-case and lower-case
-    variants — extra origins in allowed_origins are harmless.
+    Chrome computes the ID as the first 32 hex chars of SHA-256, mapped
+    0-9a-f → a-p.  On Windows (verified with Chrome 159) the input is the
+    uppercased absolute path with a trailing backslash, encoded as UTF-16LE.
+    Older builds/platforms use UTF-8 and different case/path normalization.
+    Register the observed Windows form plus the compatible variants; extra
+    origins in allowed_origins are harmless and avoid a first-launch race
+    where the browser has not written the extension to Preferences yet.
     """
     import hashlib
 
@@ -149,14 +152,25 @@ def _unpacked_extension_ids(ext_dir: Path) -> list[str]:
     except OSError:
         return []
 
-    def to_id(path: str) -> str:
-        digest = hashlib.sha256(path.encode("utf-8")).hexdigest()[:32]
+    def to_id(value: str, encoding: str = "utf-8") -> str:
+        digest = hashlib.sha256(value.encode(encoding)).hexdigest()[:32]
         return "".join(chr(ord("a") + int(c, 16)) for c in digest)
 
-    ids = [to_id(native)]
     lowered = native.lower()
+    variants = [(native, "utf-8")]
     if lowered != native:
-        ids.append(to_id(lowered))
+        variants.append((lowered, "utf-8"))
+    if os.name == "nt":
+        # Chrome 159 on Windows: SHA-256(UTF-16LE(UPPER(absolute_path) + "\\"))
+        for value in (native, native.upper(), lowered):
+            for suffix in ("", "\\"):
+                for encoding in ("utf-8", "utf-16le"):
+                    variants.append((value + suffix, encoding))
+    ids: list[str] = []
+    for value, encoding in variants:
+        ext_id = to_id(value, encoding)
+        if ext_id not in ids:
+            ids.append(ext_id)
     return ids
 
 
@@ -226,21 +240,28 @@ def register_native_host() -> bool:
     if os_integration_disabled():
         return False
     host_dir = _native_host_dir()
-    host_script = _project_root() / "browser" / "native_host.py"
-    if not host_script.is_file():
-        console.print(f"[red]Native host script missing: {host_script}[/red]")
-        return False
 
     try:
         host_dir.mkdir(parents=True, exist_ok=True)
 
         if is_frozen():
             # Installed build: Chrome runs the application itself in native-host
-            # mode.  The path is this installation's real location.
+            # mode.  The path is this installation's real location.  The host
+            # module is compiled into the EXE/PYZ; there is deliberately no
+            # loose browser/native_host.py in the packaged payload.
+            if not installed_exe().is_file():
+                console.print(
+                    f"[red]Native host executable missing: {installed_exe()}[/red]"
+                )
+                return False
             launcher = f'"{installed_exe()}" --native-host'
         else:
             # Source checkout: prefer pythonw (no console flash when Chrome
             # spawns the host).
+            host_script = _project_root() / "browser" / "native_host.py"
+            if not host_script.is_file():
+                console.print(f"[red]Native host script missing: {host_script}[/red]")
+                return False
             python_exe = Path(sys.executable)
             pythonw = python_exe.with_name("pythonw.exe")
             runner = pythonw if pythonw.is_file() else python_exe
