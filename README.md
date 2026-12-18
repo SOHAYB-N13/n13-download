@@ -10,18 +10,19 @@ A resilient download manager for **Windows and Android**. Resume interrupted tra
 adapt connections to the server, keep large queues organized, and verify what you
 download — without an account.
 
-[![Windows 1.5.7](https://img.shields.io/badge/Windows-1.5.7-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.7)
+[![Windows 1.5.8](https://img.shields.io/badge/Windows-1.5.8-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.8)
 [![Android 1.2.0](https://img.shields.io/badge/Android-1.2.0-16a34a?style=flat-square&logo=android&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0)
 [![MIT License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
 
-[![Download for Windows — EXE](https://img.shields.io/badge/Download%20for%20Windows-EXE-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.7/N13-Download-Manager-Setup.exe)
-[![Windows MSI installer](https://img.shields.io/badge/Windows-MSI-0f766e?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.7/N13-Download-Manager-Setup.msi)
+[![Download for Windows — EXE](https://img.shields.io/badge/Download%20for%20Windows-EXE-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.8/N13-Download-Manager-Setup.exe)
+[![Windows MSI installer](https://img.shields.io/badge/Windows-MSI-0f766e?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.8/N13-Download-Manager-Setup.msi)
 [![Download for Android](https://img.shields.io/badge/Download%20for%20Android-APK-16a34a?style=for-the-badge&logo=android&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk)
 
 <sub>Windows 10 1809+ / Windows 11 x64 · Android 8.0+ · Open source under MIT</sub>
 
-**New in v1.5.7 — browser extension hotfix:** one-click Chrome extension installation and
-native messaging from the installed app are fixed. [Release notes →](RELEASE_NOTES.md)
+**New in v1.5.8 — engine integrity, reliability and performance recovery:**
+safer resume, range and entity validation with conservative fallback, and lower
+connection/watchdog overhead. [Release notes →](RELEASE_NOTES.md)
 
 [Download](#download) · [Screenshots](#screenshots) · [Features](#features) · [Android](#android) · [Documentation](#documentation) · [Contributing](#contributing)
 
@@ -74,7 +75,7 @@ N13 is built for the downloads that do not go perfectly on the first try.
 
 | Platform | Release | Download | Requirements |
 | --- | --- | --- | --- |
-| **Windows** | [v1.5.7](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.7) | [**Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.7/N13-Download-Manager-Setup.exe) · 26.2 MB<br>[**Setup.msi**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.7/N13-Download-Manager-Setup.msi) · 27.0 MB | Windows 10 1809+ or Windows 11, x64 |
+| **Windows** | [v1.5.8](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.8) | [**Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.8/N13-Download-Manager-Setup.exe) · 26.3 MB<br>[**Setup.msi**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.8/N13-Download-Manager-Setup.msi) · 27.1 MB | Windows 10 1809+ or Windows 11, x64 |
 | **Android** | [v1.2.0](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0) (versionCode 9) | [**N13-Download-Manager-Android-v1.2.0-release.apk**](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk) - 3.6 MB | Android 8.0 (API 26) or newer |
 
 <details>
@@ -83,15 +84,15 @@ N13 is built for the downloads that do not go perfectly on the first try.
 **Windows installer**
 
 ```text
-18b6c0e268bbfbdce0ac47b612e374649cf7b3532ed0b33ed340a9bcc553ebb7  N13-Download-Manager-Setup.exe
-65ec82116e4b0c19bdf49bf5753f068ad4ea63defd237e9af700c838eb4fe6bd  N13-Download-Manager-Setup.msi
+dd659c366cd9cac5ee4e1a21c2542319db9c3d1747d6f3873756c3b349fbb8e9  N13-Download-Manager-Setup.exe
+50b365b89345b7b9fe65ed0f9d765c460c82ef317c00e8e5e68aa78d1417bb38  N13-Download-Manager-Setup.msi
 ```
 
 Per-file checksums are also published as
-[`N13-Download-Manager-Setup.exe.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.7/N13-Download-Manager-Setup.exe.sha256.txt),
-[`N13-Download-Manager-Setup.msi.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.7/N13-Download-Manager-Setup.msi.sha256.txt)
+[`N13-Download-Manager-Setup.exe.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.8/N13-Download-Manager-Setup.exe.sha256.txt),
+[`N13-Download-Manager-Setup.msi.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.8/N13-Download-Manager-Setup.msi.sha256.txt)
 and the combined
-[`SHA256SUMS.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.7/SHA256SUMS.txt).
+[`SHA256SUMS.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.8/SHA256SUMS.txt).
 
 The EXE is the default per-user installer (with an optional all-users mode).
 The MSI is a genuine per-user x64 Windows Installer package for managed
@@ -206,9 +207,9 @@ features below describe the Windows desktop; Android-specific behavior is covere
 
 ### Windows
 
-1. Download the [**EXE installer**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.7/N13-Download-Manager-Setup.exe)
+1. Download the [**EXE installer**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.8/N13-Download-Manager-Setup.exe)
    and run it. For managed deployments, the
-   [**MSI installer**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.7/N13-Download-Manager-Setup.msi)
+   [**MSI installer**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.8/N13-Download-Manager-Setup.msi)
    provides the same per-user app through Windows Installer.
 2. The installer registers the `dldm://` protocol for the current user; the EXE also offers an
    optional all-users mode. If Microsoft Edge WebView2 is missing, setup offers its official
@@ -319,7 +320,7 @@ Running `python d.py` with no arguments opens the interactive terminal interface
 
 | Track | Status |
 | --- | --- |
-| Windows desktop | **Stable** - v1.5.7 |
+| Windows desktop | **Stable** - v1.5.8 |
 | Android | **Active** - v1.2.0, signed release APK |
 
 ### Known limitations

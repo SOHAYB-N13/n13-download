@@ -126,7 +126,11 @@ def detect_hash_algorithm(expected_hash: str) -> str:
         return "md5"
     if len(h) == 64 and re.fullmatch(r"[0-9a-f]{64}", h):
         return "sha256"
-    raise ValueError("Hash must be 32 (MD5) or 64 (SHA256) hex characters")
+    if len(h) == 128 and re.fullmatch(r"[0-9a-f]{128}", h):
+        return "sha512"
+    raise ValueError(
+        "Hash must be 32 (MD5), 64 (SHA256) or 128 (SHA512) hex characters"
+    )
 
 
 def calculate_checksum(filepath: str | Path, algorithm: str = "sha256") -> str:

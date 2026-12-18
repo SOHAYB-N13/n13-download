@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Lock
-from typing import List
+from threading import RLock
+from typing import List, Optional, Tuple
 from uuid import uuid4
 
 
@@ -23,7 +23,7 @@ class DownloadPart:
     # length cannot identify which ranges are complete.
     shared: bool = False
     written: int = 0
-    _lock: Lock = field(default_factory=Lock, repr=False, compare=False)
+    _lock: RLock = field(default_factory=RLock, repr=False, compare=False)
 
     @property
     def size(self) -> int:
@@ -51,8 +51,73 @@ class DownloadPart:
         return self.downloaded_size
 
     @property
+    def lock(self) -> RLock:
+        """Lock guarding the mutable range end and its written frontier."""
+        return self._lock
+
+    @property
     def is_complete(self) -> bool:
         return self.downloaded_size >= self.size
+
+    def remaining_bytes(self) -> int:
+        if not self.shared:
+            return max(0, self.size - self.downloaded_size)
+        with self._lock:
+            return max(0, self.size - min(max(0, self.written), self.size))
+
+    def try_split_tail(self, min_remaining: int) -> Optional[Tuple[int, int]]:
+        """Shrink this shared range to its flushed prefix and return the suffix.
+
+        Returns ``(cut, old_end)`` for a new range ``[cut, old_end]`` when at
+        least ``min_remaining`` bytes remain after the already-written prefix
+        and the prefix is non-empty.  The caller must hold no assumption about
+        this part's old end after a successful split; bytes up to ``cut`` are
+        already flushed to the shared file (direct layout flushes before
+        advancing the frontier).  No trailing byte is ever lost or claimed by
+        two writers: the split point is exactly the written frontier.
+        """
+        if not self.shared:
+            return None
+        with self._lock:
+            written = min(max(0, self.written), self.size)
+            remaining = self.size - written
+            if written <= 0 or remaining < max(1, int(min_remaining)):
+                return None
+            cut = self.start + written
+            old_end = self.end
+            self.end = cut - 1
+            self.done = True
+            return cut, old_end
+
+    def try_split_middle(self, min_piece: int) -> Optional[Tuple[int, int]]:
+        """Halve the unwritten remainder of this shared range for a helper.
+
+        The donor keeps the lower half and continues on its existing response;
+        the returned ``(cut, old_end)`` describes the new upper half for an
+        idle worker.  No byte is aborted or discarded, and the split point is
+        aligned down to 4 KiB when that keeps both halves at ``min_piece``.
+        """
+        if not self.shared:
+            return None
+        floor = max(1, int(min_piece))
+        with self._lock:
+            written = min(max(0, self.written), self.size)
+            end = self.end
+            start = self.start
+            remaining = (end + 1) - (start + written)
+            if remaining < 2 * floor:
+                return None
+            lower = remaining // 2
+            cut = start + written + lower
+            aligned = cut - (cut % 4096)
+            if (
+                aligned - (start + written) >= floor
+                and end + 1 - aligned >= floor
+            ):
+                cut = aligned
+            old_end = end
+            self.end = cut - 1
+            return cut, old_end
 
 
 def adaptive_thread_count(total_size: int, requested: int, min_part_size: int) -> int:

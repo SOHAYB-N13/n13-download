@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from typing import List
+from typing import Callable, List, Optional
 
 from core.parts import DownloadPart
 from core.utils import safe_rename
@@ -55,15 +55,24 @@ def _free_space_check(directory: Path, needed: int) -> str:
     return ""
 
 
-def _copy_exact(src, dst, length: int, buffer_size: int) -> None:
+class _MergeCancelled(Exception):
+    """Internal signal: cooperative cancellation stopped the copy."""
+
+
+def _copy_exact(src, dst, length: int, buffer_size: int,
+                should_stop: Optional[Callable[[], bool]] = None) -> None:
     """Copy exactly *length* bytes, raising if the source ends early."""
     remaining = length
     while remaining > 0:
+        if should_stop is not None and should_stop():
+            raise _MergeCancelled()
         block = src.read(min(buffer_size, remaining))
         if not block:
             raise OSError(
                 f"source ended after {length - remaining} of {length} bytes"
             )
+        if should_stop is not None and should_stop():
+            raise _MergeCancelled()
         dst.write(block)
         remaining -= len(block)
 
@@ -73,6 +82,7 @@ def merge_parts(
     output_path: Path,
     buffer_size: int,
     expected_size: int = 0,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> tuple[bool, str]:
     """Merge ``parts`` into ``output_path`` using a temporary staging file.
 
@@ -92,6 +102,8 @@ def merge_parts(
     """
     if not parts:
         return False, "No parts to merge"
+    if should_stop is not None and should_stop():
+        return False, "Cancelled"
 
     total_bytes = sum(part.size for part in parts)
 
@@ -105,6 +117,8 @@ def merge_parts(
             return False, f"Part {only.index} incomplete ({actual}/{only.size} bytes)"
         if expected_size > 0 and actual != expected_size:
             return False, f"Merged size mismatch: {actual} != {expected_size} bytes"
+        if should_stop is not None and should_stop():
+            return False, "Cancelled"
         try:
             safe_rename(only.path, output_path)
         except OSError as exc:
@@ -131,8 +145,10 @@ def merge_parts(
 
         with open(temp_path, "wb", buffering=buffer_size) as out:
             for part in parts:
+                if should_stop is not None and should_stop():
+                    raise _MergeCancelled()
                 with open(part.path, "rb") as src:
-                    _copy_exact(src, out, part.size, buffer_size)
+                    _copy_exact(src, out, part.size, buffer_size, should_stop)
             out.flush()
 
         if expected_size > 0:
@@ -147,6 +163,9 @@ def merge_parts(
         safe_rename(temp_path, output_path)
         return True, ""
 
+    except _MergeCancelled:
+        _safe_unlink(temp_path)
+        return False, "Cancelled"
     except OSError as exc:
         _safe_unlink(temp_path)
         return False, f"Merge failed: {exc}"

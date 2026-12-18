@@ -39,7 +39,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait as futures_wait
 from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
@@ -53,6 +53,7 @@ from core.context import DownloadContext
 from core.budget import ConnectionMeter, sync_connection_budget
 from core.merge import merge_parts
 from core.optimizer import MANUAL_MODE, is_adaptive
+from core.part_scheduler import PartCoordinator, build_split_floor
 from core.parts import (
     DownloadPart,
     build_direct_parts,
@@ -120,6 +121,14 @@ _PROGRESS_FLUSH_INTERVAL = 0.10
 # unaffected while accounting becomes smooth and resume granularity finer.
 # ---------------------------------------------------------------------------
 _READ_SLICE = 512 * 1024
+
+# Shared direct-layout writes are accumulated from small streaming read
+# fragments and flushed as one bounded batch (or after this interval on a slow
+# link), so network-progress granularity stays fine while disk write/flush
+# syscalls stay coarse.  ``part.written`` advances only at a flush, keeping the
+# resume frontier durable and the steal frontier exact.
+_PART_WRITE_BATCH = 512 * 1024
+_PART_FLUSH_INTERVAL = 0.2
 
 # Per-part write buffer.
 #
@@ -401,6 +410,82 @@ def _response_socket(response):
     return None
 
 
+def _iter_response_fragments(response, chunk_size: int):
+    """Yield response body fragments as soon as bytes arrive, coalesced lightly.
+
+    ``urllib3.HTTPResponse.read1`` returns whatever one socket read produced
+    instead of blocking until a full slice is buffered.  Raw reads are
+    coalesced into ~256 KiB pieces (or after ~0.2 s when the link is slow) so
+    the download loop sees liveness every few hundred milliseconds and pays
+    loop/lock cost at a bounded rate.  Requests without a readable raw stream
+    fall back to ``iter_content``.
+    """
+    raw = getattr(response, "raw", None)
+    read1 = getattr(raw, "read1", None)
+    if read1 is None:
+        yield from response.iter_content(chunk_size)
+        return
+    max_yield = max(4096, int(chunk_size))
+    target_yield = min(256 * 1024, max_yield)
+    raw_read = getattr(raw, "read", None)
+    acc = bytearray()
+    last_yield = time.monotonic()
+    started = last_yield
+    received = 0
+    fast_mode = False
+    while True:
+        if fast_mode and raw_read is not None:
+            try:
+                data = raw_read(max_yield, decode_content=True)
+            except requests.RequestException:
+                raise
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except Exception as exc:
+                raise requests.ConnectionError(str(exc)) from exc
+            if not data:
+                return
+            yield data
+            continue
+        try:
+            data = read1(max_yield, decode_content=True)
+        except requests.RequestException:
+            raise
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception as exc:
+            raise requests.ConnectionError(str(exc)) from exc
+        if not data:
+            if acc:
+                yield acc
+            return
+        acc.extend(data)
+        received += len(data)
+        now = time.monotonic()
+        # On a fast link, switch to buffered reads (fewer Python-level calls
+        # and better TCP batching).  Slow links keep read1's liveness; if a
+        # fast link later stalls, the watchdog aborts it and the retry starts
+        # in slow/liveness mode again.
+        if (
+            raw_read is not None
+            and received >= 512 * 1024
+            and now - started >= 0.05
+            and received / max(1e-6, now - started) >= 1280 * 1024
+        ):
+            fast_mode = True
+            if acc:
+                yielded = acc
+                acc = bytearray()
+                last_yield = now
+                yield yielded
+            continue
+        if len(acc) >= target_yield or now - last_yield >= 0.2:
+            yielded = acc
+            acc = bytearray()
+            last_yield = now
+            yield yielded
+
+
 def _is_timeout_like(exc: BaseException) -> bool:
     """True when *exc* is, or wraps, a read timeout.
 
@@ -586,51 +671,179 @@ class _RangeState:
         return self._event.is_set()
 
 
+def _parse_etag(value: object) -> tuple:
+    """Return ``(kind, opaque)`` for an ETag header value.
+
+    Only a quoted tag without the weak ``W/`` prefix is a strong validator.
+    Weak and malformed tags are kept as opaque identities but are never
+    treated as proof that two byte ranges belong to the same representation.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return ("", "")
+    if text[:2].lower() == "w/":
+        inner = text[2:].strip()
+        return ("weak", inner)
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        return ("strong", text)
+    return ("opaque", text)
+
+
+def _etag_is_strong(value: object) -> bool:
+    return _parse_etag(value)[0] == "strong"
+
+
+def _header_ci(headers, name: str) -> str:
+    """Case-insensitive header read without assuming ``requests`` mapping."""
+    if not headers:
+        return ""
+    try:
+        direct = headers.get(name)
+    except Exception:
+        direct = None
+    if direct is not None:
+        return str(direct).strip()
+    wanted = name.lower()
+    try:
+        for key, value in headers.items():
+            if str(key).lower() == wanted:
+                return str(value).strip()
+    except Exception:
+        pass
+    return ""
+
+
 class _EntityGuard:
-    """Watches the identity of the resource being fetched.
+    """Standards-aware watcher for the identity of a fetched representation.
 
-    ``ETag`` / ``Last-Modified`` are the only way to tell "the same file, still
-    the same file" from "a different file that happens to be the same length".
-    Without them a resume silently splices two versions together, which is
-    exactly the sort of corruption that survives every size check.
-
-    Seeded with the validators from a previous session it *compares*; seeded
-    empty it *records* the first ones it sees, so a fresh download can persist
-    them for the next resume.  A server that omits them simply leaves the guard
-    with nothing to compare, which is reported honestly as "cannot tell".
+    * Strong ETags compare only with strong ETags (exact opaque match).  When
+      both sides carry the same strong ETag, a differing Last-Modified is
+      metadata noise and does not invalidate the transfer.
+    * Weak ETags are compared for equality as weak validators, but never count
+      as strong byte-identity proof.
+    * Last-Modified is a fallback only when no ETag comparison applies; its
+      one-second resolution makes it weaker evidence, not a hash.
+    * Missing validators are "cannot tell", matching the historical contract
+      for servers that omit them on 206 responses.
+    * A redirect that changes the final origin silently invalidates any
+      assumption that validators are comparable across responses, so it is
+      recorded as a mismatch unless explicitly tolerated under a trusted hash.
     """
 
-    __slots__ = ("_lock", "etag", "last_modified", "_mismatch")
+    __slots__ = (
+        "_lock", "etag", "last_modified", "_mismatch", "_reason",
+        "_strong_identity", "_origin", "_origin_changed",
+    )
 
     def __init__(self, etag: str = "", last_modified: str = "") -> None:
         self._lock = threading.Lock()
         self.etag = etag or ""
         self.last_modified = last_modified or ""
         self._mismatch = threading.Event()
+        self._reason = ""
+        self._strong_identity = False
+        self._origin = ""
+        self._origin_changed = False
 
-    def observe(self, headers) -> bool:
-        """Record or compare validators; ``False`` means the entity changed."""
+    def _fail_locked(self, reason: str) -> bool:
+        self._reason = reason
+        self._strong_identity = False
+        self._mismatch.set()
+        return False
+
+    def observe(self, headers, final_url: Optional[str] = None) -> bool:
+        """Record or compare validators; ``False`` means identity conflict."""
         try:
-            etag = (headers.get("ETag") or "").strip()
-            modified = (headers.get("Last-Modified") or "").strip()
-        except Exception:  # pragma: no cover — defensive against odd mocks
-            return True
-        with self._lock:
-            if not self.etag and not self.last_modified:
-                self.etag = etag
-                self.last_modified = modified
+            etag_raw = str(
+                headers.get("ETag") or headers.get("etag") or ""
+            ).strip()
+            modified = str(
+                headers.get("Last-Modified")
+                or headers.get("last-modified")
+                or ""
+            ).strip()
+        except Exception:  # pragma: no cover - defensive against odd mocks
+            try:
+                etag_raw = _header_ci(headers, "ETag")
+                modified = _header_ci(headers, "Last-Modified")
+            except Exception:
                 return True
-            if self.etag and etag and etag != self.etag:
-                self._mismatch.set()
-                return False
-            if self.last_modified and modified and modified != self.last_modified:
-                self._mismatch.set()
-                return False
+
+        origin = origin_key(str(final_url or "")) if final_url else ""
+        with self._lock:
+            if origin:
+                if not self._origin:
+                    self._origin = origin
+                elif origin != self._origin and not self._origin_changed:
+                    self._origin_changed = True
+                    return self._fail_locked(
+                        "final origin changed during transfer"
+                    )
+            # A guard constructed with no saved state is seeing its first
+            # response; record whatever validators it offers.  A seeded guard
+            # takes the comparison path below.
+            if not self.etag and not self.last_modified:
+                self.etag = etag_raw
+                self.last_modified = modified
+                self._strong_identity = False
+                return True
+
+            stored_kind, stored_norm = _parse_etag(self.etag)
+            new_kind, new_norm = _parse_etag(etag_raw)
+            strong_compared = False
+            if self.etag and etag_raw:
+                if stored_kind == "strong" and new_kind == "strong":
+                    if stored_norm != new_norm:
+                        return self._fail_locked(
+                            "strong ETag changed"
+                        )
+                    strong_compared = True
+                    self._strong_identity = True
+                else:
+                    if stored_kind != new_kind or stored_norm != new_norm:
+                        return self._fail_locked(
+                            "ETag validator changed or lost strength"
+                        )
+                    # Equal weak/opaque tags are not a strong identity proof.
+                    self._strong_identity = False
+            elif not self.etag and etag_raw:
+                # An earlier response omitted ETag; adopt the first one seen.
+                self.etag = etag_raw
+                self._strong_identity = False
+
+            if not strong_compared:
+                if self.last_modified and modified:
+                    if self.last_modified != modified:
+                        return self._fail_locked(
+                            "Last-Modified changed without a matching strong ETag"
+                        )
+                elif not self.last_modified and modified:
+                    self.last_modified = modified
         return True
 
     @property
     def changed(self) -> bool:
         return self._mismatch.is_set()
+
+    @property
+    def reason(self) -> str:
+        with self._lock:
+            return self._reason
+
+    @property
+    def strong_identity_verified(self) -> bool:
+        """True only after a stored strong ETag matched an observed one."""
+        with self._lock:
+            return bool(
+                self._strong_identity
+                and not self._mismatch.is_set()
+                and not self._origin_changed
+            )
+
+    @property
+    def origin_changed(self) -> bool:
+        with self._lock:
+            return self._origin_changed
 
 
 def _content_range_total(header: str) -> int:
@@ -688,6 +901,111 @@ def _content_range_span(header: str) -> Optional[tuple]:
         return start, end, total
     except (ValueError, TypeError):
         return None
+
+
+def _validate_ranged_response(
+    response,
+    requested_start: int,
+    requested_end: int,
+    total_size: int,
+) -> tuple:
+    """Validate one 206 response against the exact requested byte window.
+
+    Checks status, identity Content-Encoding, Content-Range start/end/total
+    bounds and Content-Length agreement (when supplied).  A malformed or
+    inconsistent range is never allowed to write bytes into the destination:
+    the caller marks the ranged plan unusable and falls back safely.
+    """
+    if getattr(response, "status_code", None) != 206:
+        return False, f"HTTP {getattr(response, 'status_code', None)} instead of 206"
+    headers = getattr(response, "headers", {}) or {}
+    encoding = str(
+        headers.get("Content-Encoding")
+        or headers.get("content-encoding")
+        or ""
+    ).strip().lower()
+    if encoding not in ("", "identity", "none"):
+        return False, f"compressed 206 response (Content-Encoding: {encoding})"
+    header_value = (
+        headers.get("Content-Range")
+        or headers.get("content-range")
+        or ""
+    )
+    span = _content_range_span(header_value)
+    if span is None:
+        return False, "206 without a usable Content-Range"
+    cr_start, cr_end, cr_total = span
+    if cr_start != requested_start:
+        return (
+            False,
+            f"asked for byte {requested_start}, server sent {cr_start}",
+        )
+    if cr_end < requested_end:
+        return (
+            False,
+            f"206 ended at byte {cr_end}, before requested byte {requested_end}",
+        )
+    if total_size > 0 and cr_end >= total_size:
+        return (
+            False,
+            f"206 end {cr_end} exceeds declared entity size {total_size}",
+        )
+    if cr_total > 0:
+        if cr_end >= cr_total:
+            return (
+                False,
+                f"206 end {cr_end} is outside total {cr_total}",
+            )
+        if total_size > 0 and cr_total != total_size:
+            return (
+                False,
+                f"206 total {cr_total} does not match planned total {total_size}",
+            )
+    declared = headers.get("Content-Length")
+    if declared is None:
+        declared = headers.get("content-length")
+    if declared is not None:
+        try:
+            declared_int = int(declared)
+        except (TypeError, ValueError):
+            declared_int = -1
+        expected_len = cr_end - cr_start + 1
+        if declared_int != expected_len:
+            return (
+                False,
+                f"Content-Length {declared_int} does not match Content-Range "
+                f"length {expected_len}",
+            )
+    return True, ""
+
+
+def _resume_validator_verdict(
+    saved_etag: str,
+    saved_modified: str,
+    current_etag: str,
+    current_modified: str,
+) -> str:
+    """Classify resume validator evidence: strong, weak, unknown or conflict.
+
+    Strong ETag equality is the only result that proves byte identity.  A
+    differing ETag (or different ETag strength) and a differing Last-Modified
+    when no strong comparison applies are conflicts.  Missing validators or a
+    merely equal weak/LM validator leave identity unproven and require an
+    overlap check.
+    """
+    saved_kind, saved_norm = _parse_etag(saved_etag)
+    current_kind, current_norm = _parse_etag(current_etag)
+    if saved_kind == "strong" and current_kind == "strong":
+        return "strong" if saved_norm == current_norm else "conflict"
+    if saved_etag and current_etag:
+        if saved_kind != current_kind or saved_norm != current_norm:
+            return "conflict"
+    if saved_modified and current_modified:
+        if saved_modified != current_modified:
+            return "conflict"
+    if saved_etag and current_etag:
+        return "weak"
+    return "unknown"
 
 
 def _parts_within_directory(parts: List[DownloadPart], directory: Path) -> bool:
@@ -849,6 +1167,9 @@ class DownloadController:
             "origin_waits": 0,
             "origin_wait_ms": 0,
             "rate_limit_responses": 0,
+            "watchdog_aborts": 0,
+            "slow_sheds": 0,
+            "suffix_splits": 0,
         }
 
     def _count(self, name: str, amount: int = 1) -> None:
@@ -1018,17 +1339,26 @@ class DownloadController:
 
     def _save_resume_state(self, state_mgr, url: str, total_size: int,
                            parts: List[DownloadPart], threads: int,
-                           entity_guard=None, layout: str = "parts") -> bool:
+                           entity_guard=None, layout: str = "parts",
+                           final_url: Optional[str] = None) -> bool:
         """Persist resume state, never letting a sidecar failure abort a transfer.
 
         ``DownloadState.save`` deliberately raises so callers *can* notice, but
         resume state is auxiliary metadata: a disk-full or permission error while
         writing ``*.dlstate`` must not kill a download that is otherwise fine.
         It is logged as a warning (resume would restart from scratch) and the
-        transfer continues — the real destination write will report ENOSPC on
+        transfer continues - the real destination write will report ENOSPC on
         its own if the disk is genuinely full.
         """
         try:
+            resolved_url = (
+                final_url
+                if final_url is not None
+                else (
+                    str(getattr(self, "_observed_final_url", "") or "")
+                    or str(getattr(self, "_transfer_url", "") or "")
+                )
+            )
             state_mgr.save(
                 url,
                 total_size,
@@ -1039,15 +1369,91 @@ class DownloadController:
                     entity_guard.last_modified if entity_guard is not None else ""
                 ),
                 layout=layout,
+                final_url=resolved_url,
             )
             return True
-        except Exception as exc:  # noqa: BLE001 — auxiliary metadata only
+        except Exception as exc:  # noqa: BLE001 - auxiliary metadata only
             log.warning(
                 "Could not persist resume state for %s (%s); "
                 "an interrupted download will restart from scratch",
                 redact_secrets(url), exc,
             )
             return False
+
+    def _cleanup_stale_download_artifacts(
+        self, file_path: Path, loaded=None
+    ) -> list:
+        """Delete N13-owned sidecars for *file_path* that are known stale.
+
+        Used only when resume metadata is corrupt, belongs to another entity,
+        failed identity validation, or when a fresh transfer starts over the
+        same base name.  The destination file itself is never deleted here;
+        a fresh direct plan truncates it explicitly.
+        """
+        removed: list = []
+        try:
+            parent = file_path.parent
+            base_state = file_path.with_suffix(
+                file_path.suffix + self.config.state_extension
+            )
+            base_tmp = file_path.with_suffix(
+                file_path.suffix + self.config.temp_extension
+            )
+            # Paths explicitly named by a loaded state (including legacy
+            # repart/temporary layouts) are removed when they sit next to the
+            # destination and are not the destination itself.
+            if loaded is not None:
+                try:
+                    base_resolved = file_path.resolve()
+                except OSError:
+                    base_resolved = file_path
+                for part in getattr(loaded, "parts", []) or []:
+                    try:
+                        candidate = Path(part.path)
+                        resolved = candidate.resolve()
+                        if resolved == base_resolved:
+                            continue
+                        resolved.relative_to(parent.resolve())
+                    except (OSError, ValueError):
+                        continue
+                    try:
+                        candidate.unlink(missing_ok=True)
+                        removed.append(candidate)
+                    except OSError:
+                        pass
+            if parent.is_dir():
+                prefix = file_path.name + "."
+                for entry in parent.iterdir():
+                    try:
+                        if not entry.is_file() or not entry.name.startswith(prefix):
+                            continue
+                        suffix = entry.name[len(prefix):]
+                        is_part = (
+                            suffix.startswith("part")
+                            and suffix[4:].isdigit()
+                        )
+                        is_repart = False
+                        if suffix.startswith("repart-"):
+                            tail = suffix[len("repart-"):]
+                            ident, sep, idx = tail.rpartition("-")
+                            is_repart = bool(
+                                sep and len(ident) >= 1 and idx.isdigit()
+                                and all(ch in "0123456789abcdef" for ch in ident.lower())
+                            )
+                        if (
+                            entry == base_state
+                            or entry == base_tmp
+                            or is_part
+                            or is_repart
+                            or suffix in ("merging", "tmp", "dlstate")
+                        ):
+                            entry.unlink(missing_ok=True)
+                            removed.append(entry)
+                    except OSError:
+                        continue
+        except Exception as exc:  # noqa: BLE001 - cleanup is best-effort
+            log.debug("stale artifact cleanup skipped: %s", exc)
+        return removed
 
     def _startup_budget(self) -> float:
         """Wall-clock cap for the whole pre-first-byte phase.
@@ -1482,6 +1888,8 @@ class DownloadController:
         entity_guard: Optional["_EntityGuard"] = None,
         meter: Optional[ConnectionMeter] = None,
         slot_governor=None,
+        coordinator=None,
+        tolerate_entity_conflict: bool = False,
     ) -> bool:
         """Download one byte-range part with retry, rate-limiting, and perf-optimised progress.
 
@@ -1565,6 +1973,7 @@ class DownloadController:
             # + budget + meter slots only after those waits.  Gate/queue time is
             # excluded from the network startup budget.  The finally below
             # releases every acquired slot before any retry sleep.
+            watchdog_reason = ""
             _slots_started = time.monotonic()
             if not self._acquire_request_slots(
                 url, control, optimizer=optimizer,
@@ -1587,12 +1996,30 @@ class DownloadController:
                         redact_secrets(url),
                     )
                     return False
+                # Keep every attempt of this transfer on one session/pool.
+                # Switching to a second pool after first byte used to split
+                # sockets between probe_session and session; retries and
+                # post-transfer verification then reopened fresh TLS
+                # connections instead of reusing the warm range sockets.
                 with self.smart_request(url, headers=headers, stream=True,
                                         timeout=timeouts,
-                                        session=self.session.probe_session
-                                        if not first_byte_seen else None) as response:
+                                        session=self.session.probe_session) as response:
+                    if not getattr(self, "_observed_final_url", "") and getattr(response, "url", ""):
+                        self._observed_final_url = str(response.url)
                     if self._timeline is not None and not first_byte_seen:
                         self._timeline.mark("headers")
+                    if response.status_code == 416:
+                        if range_state is not None:
+                            range_state.mark_unusable()
+                            self._print(
+                                "[yellow]? Server rejected the requested byte "
+                                "range (HTTP 416) - restarting as a single "
+                                "stream.[/yellow]"
+                            )
+                            return False
+                        raise requests.HTTPError(
+                            "HTTP 416 Range Not Satisfiable", response=response
+                        )
                     if response.status_code not in (200, 206):
                         raise requests.HTTPError(
                             f"HTTP {response.status_code}",
@@ -1604,16 +2031,23 @@ class DownloadController:
                     # the same URL and often the same length, so the validator
                     # is the only signal that the bytes changed underneath us.
                     if entity_guard is not None and not entity_guard.observe(
-                        response.headers
+                        response.headers,
+                        final_url=getattr(response, "url", None),
                     ):
-                        if range_state is not None:
-                            range_state.mark_unusable()
-                        self._print(
-                            "[yellow]⚠ The file changed on the server during the "
-                            "download — restarting from scratch rather than mixing "
-                            "two versions.[/yellow]"
-                        )
-                        return False
+                        if tolerate_entity_conflict:
+                            # A trusted expected checksum is verified against
+                            # the completed file; the final hash, not metadata,
+                            # decides whether mixed responses are acceptable.
+                            pass
+                        else:
+                            if range_state is not None:
+                                range_state.mark_unusable()
+                            self._print(
+                                "[yellow]? The file changed on the server during the "
+                                "download - restarting from scratch rather than mixing "
+                                "two versions.[/yellow]"
+                            )
+                            return False
 
                     # Reject an HTML interstitial on every attempt: a token can
                     # expire after the probe and a retry must not write HTML
@@ -1725,6 +2159,18 @@ class DownloadController:
                                 )
                                 return False
 
+                        range_ok, range_error = _validate_ranged_response(
+                            response, range_start, part.end, total_size
+                        )
+                        if not range_ok:
+                            if range_state is not None:
+                                range_state.mark_unusable()
+                            self._print(
+                                f"[yellow]? Part {part.index}: {range_error} - "
+                                "restarting as a single stream.[/yellow]"
+                            )
+                            return False
+
                     if part.shared:
                         # Direct layout: write this range at its absolute
                         # offset in the destination.  The file is opened once
@@ -1744,78 +2190,308 @@ class DownloadController:
                         )
                         dest = open(part.path, mode, buffering=_PART_WRITE_BUFFER)
 
+                    live = None
+                    watchdog_reason = ""
                     with dest:
-                        for raw_chunk in response.iter_content(chunk_size):
-                            if cancel_event.is_set() or self._ctl_cancelled(control):
-                                return False
-
-                            # Pause barrier #1: stop at this chunk boundary.
-                            # Blocks efficiently (event wait, no busy loop) until
-                            # the task is resumed or cancelled.
-                            if not self._ctl_wait(control):
-                                return False
-
-                            if not raw_chunk:
-                                continue
-
-                            # A server may overshoot the end of the requested
-                            # range (it is allowed to send up to the end of the
-                            # entity); trim so the part holds exactly its range.
-                            if len(raw_chunk) > bytes_remaining:
-                                raw_chunk = memoryview(raw_chunk)[:bytes_remaining]
-
-                            self._throttle(len(raw_chunk), control)
-
-                            # Pause barrier #2: a pause that arrives while the
-                            # thread is inside the (sleeping) throttle must be
-                            # honoured BEFORE any bytes hit the disk, so the
-                            # transfer cannot keep writing megabytes while the
-                            # task reports PAUSED.
-                            if not self._ctl_wait(control):
-                                return False
-
-                            chunk_len = len(raw_chunk)
-                            dest.write(raw_chunk)
+                        if coordinator is not None:
+                            live = coordinator.begin_attempt(part, response)
+                        try:
                             if part.shared:
-                                # Flush before advancing the authoritative
-                                # shared-file prefix: checkpoint state must never
-                                # claim bytes still sitting in Python's user-
-                                # space write buffer after a crash.
-                                dest.flush()
-                                part.advance(chunk_len)
-                            if not first_byte_seen:
-                                first_byte_seen = True
-                                # ``requests`` applies one timeout to every read
-                                # on a connection, so a stall inside the *first*
-                                # attempt would otherwise wait out the whole
-                                # pre-first-byte budget (15 s by default) before
-                                # the stall path could see it.  Now that the body
-                                # has started, drop the socket to the stall
-                                # timeout so a silent connection is abandoned in
-                                # seconds.
-                                self._tighten_read_timeout(
-                                    response, self._startup_timeouts(True, None)[1]
+                                # -- direct shared range: fragment reads, batched durable writes --
+                                pending = bytearray()
+                                last_flush = time.monotonic()
+                                next_limiter_poll = 0.0
+                                try:
+                                    declared_body_len = int(
+                                        response.headers.get("Content-Length", "-1")
+                                    )
+                                except (TypeError, ValueError):
+                                    declared_body_len = -1
+                                response_encoding = (
+                                    response.headers.get("Content-Encoding") or ""
+                                ).strip().lower()
+                                identity_response = response_encoding in (
+                                    "", "identity", "none"
                                 )
-                                self._fire_first_byte()
-                            bytes_remaining -= chunk_len
+                                fragments_received = 0
+                                throttle_active = bool(
+                                    self._limiter is not None
+                                    or self._task_limiter is not None
+                                    or int(getattr(self.config, "max_speed_bps", 0) or 0) > 0
+                                )
 
-                            # One counter, one delivery path.  The ledger
-                            # coalesces by time and by byte threshold, and
-                            # serialises delivery so the sink can never observe
-                            # a value lower than one it already saw.
-                            ledger.add(chunk_len)
-                            speed_tracker.add(chunk_len)
-                            if progress is not None and task_id is not None:
-                                progress.update(task_id, advance=chunk_len)
+                                def _flush_shared() -> bool:
+                                    nonlocal pending, last_flush
+                                    if not pending:
+                                        return True
+                                    data = pending
+                                    pending = bytearray()
+                                    with part.lock:
+                                        allowed = part.end - (part.start + part.written) + 1
+                                        if allowed <= 0:
+                                            return False
+                                        if len(data) > allowed:
+                                            data = data[:allowed]
+                                        chunk_len = len(data)
+                                        if chunk_len <= 0:
+                                            return False
+                                        write_started = time.monotonic()
+                                        dest.write(data)
+                                        # Flush before advancing the authoritative
+                                        # shared-file prefix: checkpoint state must never
+                                        # claim bytes still sitting in Python's user-
+                                        # space write buffer after a crash.
+                                        dest.flush()
+                                        part.advance(chunk_len)
+                                        write_elapsed = time.monotonic() - write_started
+                                    if write_elapsed > 0.25:
+                                        self._disk_slow_until = time.monotonic() + 2.0
+                                    ledger.add(chunk_len)
+                                    speed_tracker.add(chunk_len)
+                                    if progress is not None and task_id is not None:
+                                        progress.update(task_id, advance=chunk_len)
+                                    last_flush = time.monotonic()
+                                    return True
 
-                            if bytes_remaining <= 0:
-                                break
+                                for fragment in _iter_response_fragments(
+                                    response, chunk_size
+                                ):
+                                    if cancel_event.is_set() or self._ctl_cancelled(control):
+                                        return False
+                                    if live is not None and live.abort_reason:
+                                        break
+
+                                    # Pause barrier #1: stop at this fragment boundary.
+                                    if not self._ctl_wait(control):
+                                        return False
+                                    if not fragment:
+                                        continue
+                                    fragments_received += len(fragment)
+
+                                    # Keep room in the bounded buffer; flush before
+                                    # receiving when the pending batch already covers
+                                    # what remains of this range.
+                                    with part.lock:
+                                        allowed = part.end - (part.start + part.written) + 1
+                                    if allowed <= 0:
+                                        break
+                                    if len(pending) >= allowed:
+                                        if not _flush_shared():
+                                            break
+                                        with part.lock:
+                                            allowed = part.end - (part.start + part.written) + 1
+                                        if allowed <= 0:
+                                            break
+                                    room = allowed - len(pending)
+                                    if room <= 0:
+                                        break
+                                    take = len(fragment) if len(fragment) <= room else room
+                                    view = (
+                                        fragment if take == len(fragment)
+                                        else memoryview(fragment)[:take]
+                                    )
+
+                                    throttled = False
+                                    if throttle_active:
+                                        self._throttle(take, control)
+                                        throttled = True
+                                    else:
+                                        now_poll = time.monotonic()
+                                        if now_poll >= next_limiter_poll:
+                                            next_limiter_poll = now_poll + 0.25
+                                            need_throttle = bool(
+                                                self._limiter is not None
+                                                or self._task_limiter is not None
+                                                or int(getattr(self.config, "max_speed_bps", 0) or 0) > 0
+                                            )
+                                            gl = get_global_limiter()
+                                            if need_throttle or gl is not None:
+                                                # Adopt a runtime/global cap and
+                                                # re-check task/config caps.
+                                                self._throttle(0, control)
+                                                throttle_active = bool(
+                                                    self._limiter is not None
+                                                    or self._task_limiter is not None
+                                                    or int(getattr(self.config, "max_speed_bps", 0) or 0) > 0
+                                                )
+                                                if throttle_active:
+                                                    self._throttle(take, control)
+                                                    throttled = True
+                                    if throttled:
+                                        # A throttled sleep may have spanned a pause,
+                                        # cancel or suffix split; revalidate before
+                                        # buffering/writing.
+                                        if not self._ctl_wait(control):
+                                            return False
+                                        if live is not None and live.abort_reason:
+                                            break
+                                        with part.lock:
+                                            allowed = part.end - (part.start + part.written) + 1
+                                        if allowed <= 0:
+                                            break
+                                        room = allowed - len(pending)
+                                        if room <= 0:
+                                            if not _flush_shared():
+                                                break
+                                            with part.lock:
+                                                allowed = part.end - (part.start + part.written) + 1
+                                            if allowed <= 0:
+                                                break
+                                            room = allowed - len(pending)
+                                            if room <= 0:
+                                                break
+                                        if len(view) > room:
+                                            view = memoryview(view)[:room]
+                                            take = len(view)
+
+                                    if not first_byte_seen:
+                                        first_byte_seen = True
+                                        # Body has started: drop the socket to the stall
+                                        # timeout so a silent connection is abandoned in
+                                        # seconds, and announce first byte to listeners.
+                                        self._tighten_read_timeout(
+                                            response, self._startup_timeouts(True, None)[1]
+                                        )
+                                        self._fire_first_byte()
+
+                                    pending.extend(view)
+                                    if live is not None:
+                                        live.note_progress(take)
+                                    if (
+                                        len(pending) >= _PART_WRITE_BATCH
+                                        or time.monotonic() - last_flush >= _PART_FLUSH_INTERVAL
+                                    ):
+                                        if not _flush_shared():
+                                            break
+                                        if part.is_complete:
+                                            break
+                                    if len(pending) >= allowed:
+                                        break
+                                # Persist whatever was received before EOF/abort.
+                                _flush_shared()
+                                # A fully-consumed identity response is healthy
+                                # for keep-alive reuse.  ``requests`` only sets
+                                # _content_consumed inside iter_content(); the
+                                # read1 path bypasses it, so without this the
+                                # context manager would close the socket instead
+                                # of returning it to the pool (new TLS per part,
+                                # cold seam probe, higher CPU).
+                                if (
+                                    identity_response
+                                    and declared_body_len > 0
+                                    and fragments_received == declared_body_len
+                                    and part.is_complete
+                                    and not (live is not None and live.abort_reason)
+                                ):
+                                    try:
+                                        response._content_consumed = True
+                                    except Exception:
+                                        pass
+                                if (
+                                    not part.is_complete
+                                    and not (live is not None and live.abort_reason)
+                                ):
+                                    raise requests.ConnectionError(
+                                        "connection closed before the requested range "
+                                        "was complete"
+                                    )
+                            else:
+                                for raw_chunk in response.iter_content(chunk_size):
+                                    if cancel_event.is_set() or self._ctl_cancelled(control):
+                                        return False
+                                    if live is not None and live.abort_reason:
+                                        break
+                                    if not self._ctl_wait(control):
+                                        return False
+                                    if not raw_chunk:
+                                        continue
+                                    if len(raw_chunk) > bytes_remaining:
+                                        raw_chunk = memoryview(raw_chunk)[:bytes_remaining]
+                                    self._throttle(len(raw_chunk), control)
+                                    if not self._ctl_wait(control):
+                                        return False
+                                    if live is not None and live.abort_reason:
+                                        break
+                                    chunk_len = len(raw_chunk)
+                                    write_started = time.monotonic()
+                                    dest.write(raw_chunk)
+                                    if time.monotonic() - write_started > 0.25:
+                                        self._disk_slow_until = time.monotonic() + 2.0
+                                    if live is not None:
+                                        live.note_progress(chunk_len)
+                                    if not first_byte_seen:
+                                        first_byte_seen = True
+                                        self._tighten_read_timeout(
+                                            response, self._startup_timeouts(True, None)[1]
+                                        )
+                                        self._fire_first_byte()
+                                    bytes_remaining -= chunk_len
+                                    ledger.add(chunk_len)
+                                    speed_tracker.add(chunk_len)
+                                    if progress is not None and task_id is not None:
+                                        progress.update(task_id, advance=chunk_len)
+                                    if bytes_remaining <= 0:
+                                        break
+                                if (
+                                    not part.is_complete
+                                    and not (live is not None and live.abort_reason)
+                                ):
+                                    raise requests.ConnectionError(
+                                        "connection closed before the requested range "
+                                        "was complete"
+                                    )
+                        finally:
+                            if live is not None:
+                                watchdog_reason = live.abort_reason or ""
+                                coordinator.end_attempt(live)
+                                live = None
+                    if watchdog_reason and not part.is_complete:
+                        raise requests.ConnectionError(
+                            f"transfer aborted by watchdog: {watchdog_reason}"
+                        )
 
                 if part.is_complete:
                     part.done = True
                     return True
 
             except (requests.RequestException, OSError, ConnectionError) as exc:
+                if watchdog_reason == "cancel":
+                    return False
+                if (
+                    watchdog_reason
+                    and range_state is not None
+                    and range_state.unusable
+                ):
+                    # The range plan was already abandoned (entity change,
+                    # bad range or 416).  Stop immediately without counting a
+                    # synthetic watchdog failure or retrying a dead plan.
+                    return False
+                if watchdog_reason:
+                    # The watchdog aborted this socket on purpose (stalled or
+                    # far slower than its peers, or its suffix was stolen).
+                    # Resume from the flushed offset without penalising the
+                    # optimizer's connection count.
+                    if part.is_complete:
+                        part.done = True
+                        return True
+                    self._count("watchdog_aborts")
+                    if watchdog_reason == "slow":
+                        self._count("slow_sheds")
+                    elif watchdog_reason == "stall":
+                        self._count("stall_resumes")
+                    if attempt < max_retries and not (
+                        cancel_event.is_set() or self._ctl_cancelled(control)
+                    ):
+                        next_retry_delay = (
+                            0.2 if watchdog_reason == "slow" else _STALL_RETRY_DELAY
+                        )
+                        continue
+                    self.last_error = (
+                        "Connection remained unusably slow or stalled; "
+                        "retries exhausted."
+                    )
+                    self._print(f"[red]Part {part.index}: {self.last_error}")
+                    return False
                 retryable, status = _is_retryable_exception(exc)
                 try:
                     _retry_after = _retry_after_seconds(exc)
@@ -1879,7 +2555,13 @@ class DownloadController:
                 # written: resume from the offset on disk without punishing
                 # the whole download's connection count or sleeping the
                 # rejection ladder.
-                if optimizer is not None and not stalled and not transport_resume:
+                # Pre-first-byte socket resets/refusals are transport faults on
+                # one connection, not proof that the server rejects the whole
+                # plan.  They already feed note_retry() above (a retry storm
+                # still shrinks concurrency); halving every healthy connection
+                # for one failed socket caused 4->2 collapses on real WAN
+                # resets.  Explicit HTTP statuses still drive on_server_error.
+                if optimizer is not None and status is not None and not stalled and not transport_resume:
                     try:
                         optimizer.on_server_error(status, retry_after=_retry_after)
                     except TypeError:
@@ -1965,6 +2647,41 @@ class DownloadController:
 
         return False
 
+    def _monitor_transfer(self, coordinator, control, probe_latency_s: float) -> None:
+        """Run one watchdog tick for active direct-layout attempts."""
+        if self._ctl_cancelled(control):
+            return
+        try:
+            if control is not None and bool(getattr(control, "paused", False)):
+                return
+        except Exception:
+            pass
+        # A deliberate bandwidth cap sleeps workers between chunks; those
+        # pauses are not network stalls.
+        gl = getattr(self, "_limiter", None)
+        tl = getattr(self, "_task_limiter", None)
+        if (gl is not None and getattr(gl, "enabled", False)) or (
+            tl is not None and getattr(tl, "enabled", False)
+        ):
+            return
+        try:
+            stall_cap = float(getattr(self.config, "stall_timeout", 20.0) or 20.0)
+        except (TypeError, ValueError):
+            stall_cap = 20.0
+        stall_abort = min(4.0, max(1.5, stall_cap))
+        try:
+            lat = float(probe_latency_s or 0.0)
+        except (TypeError, ValueError):
+            lat = 0.0
+        if lat > 0.0:
+            stall_abort = max(stall_abort, min(6.0, lat * 1.5))
+        coordinator.monitor_tick(
+            stall_abort_s=stall_abort,
+            probe_latency_s=lat,
+            disk_slow_until=float(getattr(self, "_disk_slow_until", 0.0) or 0.0),
+            shed_enabled=True,
+        )
+
     # ------------------------------------------------------------------ #
     # Single-thread download
     # ------------------------------------------------------------------ #
@@ -1977,29 +2694,133 @@ class DownloadController:
         meter: Optional[ConnectionMeter] = None,
         verify_checksum: bool = False,
         expected_hash: str = "",
+        expected_size: int = 0,
     ) -> bool:
         tmp_path = file_path.with_suffix(file_path.suffix + self.config.temp_extension)
+        state_path = file_path.with_suffix(
+            file_path.suffix + self.config.state_extension
+        )
+        state_mgr = DownloadState(state_path)
         speed_tracker = SpeedTracker(
             window_size=self.config.speed_window_size,
             sample_interval=self.config.speed_sample_interval,
         )
         max_retries = max(1, self.config.max_retries)
         cancel_event = DownloadContext._cancel_event
-        # Bounded read slices: the read size is the progress granularity, so a
-        # 4 MB chunk left the UI blind for a whole chunk's worth of transfer.
         chunk_size = min(self.config.chunk_size, _READ_SLICE)
         startup_attempts = max(
             1,
             min(max_retries, self.config.startup_max_attempts, _STARTUP_MAX_ATTEMPTS),
         )
-        # Wall-clock cap for the whole pre-first-byte phase (all attempts), so a
-        # server that accepts the connection and then says nothing fails in
-        # seconds with a specific error instead of stalling for ~90 s.
         startup_deadline = time.monotonic() + self._startup_budget()
         first_byte_seen = False
         next_retry_delay = 0.0
-        guard = _EntityGuard()
         known_total = 0
+
+        # ---- Validate an existing temp prefix and its identity sidecar ----
+        # The .tmp file alone has no provenance: a stale partial from an older
+        # version must never be spliced with a newer response.  Only a matching
+        # layout="single" sidecar makes the prefix eligible, and when a strong
+        # ETag does not prove identity the overlapping bytes are checked
+        # against the server before a single byte is appended.
+        loaded_single = None
+        try:
+            if state_path.exists():
+                loaded_single = state_mgr.load()
+            if tmp_path.exists():
+                tmp_size = tmp_path.stat().st_size
+                compatible = bool(
+                    loaded_single is not None
+                    and loaded_single.layout == "single"
+                    and loaded_single.url == url
+                    and not (expected_size and tmp_size > expected_size)
+                    and not (
+                        loaded_single.total_size
+                        and expected_size
+                        and loaded_single.total_size != expected_size
+                    )
+                )
+                if not compatible or (expected_size and tmp_size >= expected_size):
+                    tmp_path.unlink(missing_ok=True)
+                    state_mgr.delete()
+                    loaded_single = None
+            elif state_path.exists():
+                state_mgr.delete()
+                loaded_single = None
+        except OSError:
+            loaded_single = None
+
+        guard = _EntityGuard(
+            etag=loaded_single.etag if loaded_single is not None else "",
+            last_modified=(
+                loaded_single.last_modified if loaded_single is not None else ""
+            ),
+        )
+        preflight_verified_size = 0
+        if (
+            loaded_single is not None
+            and tmp_path.exists()
+            and tmp_path.stat().st_size > 0
+        ):
+            try:
+                prefix_size = tmp_path.stat().st_size
+            except OSError:
+                prefix_size = 0
+            identity_proven = False
+            discard_prefix = False
+            if prefix_size > 0 and (
+                loaded_single.etag or loaded_single.last_modified
+            ):
+                current_etag, current_modified = self._fetch_validators(url)
+                if loaded_single.final_url and getattr(
+                    self, "_last_validator_final_url", ""
+                ):
+                    if origin_key(self._last_validator_final_url) != origin_key(
+                        loaded_single.final_url
+                    ):
+                        discard_prefix = True
+                verdict = _resume_validator_verdict(
+                    loaded_single.etag,
+                    loaded_single.last_modified,
+                    current_etag,
+                    current_modified,
+                )
+                if verdict == "conflict":
+                    discard_prefix = True
+                elif verdict == "strong" and not discard_prefix:
+                    identity_proven = True
+            elif prefix_size > 0 and loaded_single.final_url:
+                self._fetch_validators(url)
+                if getattr(self, "_last_validator_final_url", ""):
+                    if origin_key(self._last_validator_final_url) != origin_key(
+                        loaded_single.final_url
+                    ):
+                        discard_prefix = True
+            if prefix_size > 0 and not identity_proven and not discard_prefix:
+                overlap_ok, overlap_reason = self._verify_tmp_overlap(
+                    url,
+                    tmp_path,
+                    prefix_size,
+                    expected_size or int(loaded_single.total_size or 0),
+                )
+                if not overlap_ok:
+                    discard_prefix = True
+                    self._print(
+                        "[yellow]? Existing single-stream partial data could not "
+                        f"be proven identical ({overlap_reason}) - discarding it "
+                        "and starting over.[/yellow]"
+                    )
+                else:
+                    preflight_verified_size = prefix_size
+            if discard_prefix:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                state_mgr.delete()
+                loaded_single = None
+                guard = _EntityGuard()
+                preflight_verified_size = 0
 
         for attempt in range(1, max_retries + 1):
             if cancel_event.is_set() or self._ctl_cancelled(control):
@@ -2007,14 +2828,24 @@ class DownloadController:
             if not self._ctl_wait(control):
                 return False
             if next_retry_delay > 0.0:
-                # Sleep after the previous attempt released its budget/meter
-                # slots, never while holding a connection slot.
                 delay = next_retry_delay
                 next_retry_delay = 0.0
                 if not _interruptible_sleep(delay, control):
                     return False
 
-            resume_from = tmp_path.stat().st_size if tmp_path.exists() else 0
+            try:
+                resume_from = tmp_path.stat().st_size if tmp_path.exists() else 0
+            except OSError:
+                resume_from = 0
+            if expected_size > 0 and resume_from >= expected_size:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                state_mgr.delete()
+                guard = _EntityGuard()
+                known_total = 0
+                resume_from = 0
             range_header = f"bytes={resume_from}-" if resume_from > 0 else None
             headers = build_browser_headers(
                 url,
@@ -2041,16 +2872,34 @@ class DownloadController:
                     )
                     self._print(f"[red]{self.last_error}[/red]")
                     log.warning(
-                        "TIMELINE gave up waiting for a first byte (%s)",
+                        "TIMELINE %s gave up waiting for a first byte (%s)",
                         self._timeline.summary() if self._timeline else "",
                     )
                     return False
+                # See download_part: a single session/pool for the entire
+                # transfer keeps retries and follow-up requests on warm
+                # keep-alive connections.
                 with self.smart_request(url, headers=headers, stream=True,
                                         timeout=timeouts,
-                                        session=self.session.probe_session
-                                        if not first_byte_seen else None) as response:
+                                        session=self.session.probe_session) as response:
                     if self._timeline is not None and not first_byte_seen:
                         self._timeline.mark("headers")
+                    if response.status_code == 416 and resume_from > 0:
+                        try:
+                            tmp_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        state_mgr.delete()
+                        ledger.reset(0, 0)
+                        guard = _EntityGuard()
+                        known_total = 0
+                        self._print(
+                            "[yellow]? Server rejected the resume range "
+                            "(HTTP 416) - restarting from zero.[/yellow]"
+                        )
+                        raise requests.ConnectionError(
+                            "HTTP 416 for resume range; restarting from zero"
+                        )
                     if response.status_code not in (200, 206):
                         response.raise_for_status()
 
@@ -2063,13 +2912,22 @@ class DownloadController:
 
                     # The remote resource must stay the same object across
                     # retries; never append bytes from a replaced file.
-                    if not guard.observe(response.headers):
-                        tmp_path.unlink(missing_ok=True)
+                    if not guard.observe(
+                        response.headers,
+                        final_url=getattr(response, "url", None),
+                    ):
+                        try:
+                            tmp_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        state_mgr.delete()
                         ledger.reset(0, 0)
                         guard = _EntityGuard()
+                        known_total = 0
+                        resume_from = 0
                         self._print(
-                            "[yellow]⚠ The file changed on the server during "
-                            "the download — restarting from zero.[/yellow]"
+                            "[yellow]? The file changed on the server during "
+                            "the download - restarting from zero.[/yellow]"
                         )
                         raise requests.ConnectionError(
                             "remote file changed during download; restarting"
@@ -2080,28 +2938,25 @@ class DownloadController:
                     ).strip().lower()
                     identity_encoded = encoding in ("", "identity", "none")
 
-                    if response.status_code == 200 and resume_from > 0:
-                        # Full body restarts the temp file; never append it to
-                        # an old partial prefix.
-                        tmp_path.unlink(missing_ok=True)
-                        resume_from = 0
-                        ledger.reset(0, 0)
-
                     total = 0
                     if response.status_code == 206:
                         if not identity_encoded:
-                            tmp_path.unlink(missing_ok=True)
                             try:
-                                # Keep a resumable placeholder for cleanup/resume
-                                # (zero bytes are known); never treat the
-                                # compressed body as identity offsets.
+                                tmp_path.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                            state_mgr.delete()
+                            try:
                                 tmp_path.touch(exist_ok=True)
                             except OSError:
                                 pass
                             ledger.reset(0, 0)
+                            guard = _EntityGuard()
+                            known_total = 0
+                            resume_from = 0
                             self._print(
-                                "[yellow]⚠ Compressed ranged response cannot be "
-                                "safely resumed — restarting without Range."
+                                "[yellow]? Compressed ranged response cannot be "
+                                "safely resumed - restarting without Range."
                                 "[/yellow]"
                             )
                             raise requests.ConnectionError(
@@ -2111,15 +2966,22 @@ class DownloadController:
                             response.headers.get("Content-Range", "")
                         )
                         if span is None or span[0] != resume_from:
-                            tmp_path.unlink(missing_ok=True)
+                            try:
+                                tmp_path.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                            state_mgr.delete()
                             try:
                                 tmp_path.touch(exist_ok=True)
                             except OSError:
                                 pass
                             ledger.reset(0, 0)
+                            guard = _EntityGuard()
+                            known_total = 0
+                            resume_from = 0
                             self._print(
-                                "[yellow]⚠ Server returned an unexpected range "
-                                "for a single-stream resume — restarting from "
+                                "[yellow]? Server returned an unexpected range "
+                                "for a single-stream resume - restarting from "
                                 "zero.[/yellow]"
                             )
                             raise requests.ConnectionError(
@@ -2133,12 +2995,32 @@ class DownloadController:
                             except (TypeError, ValueError):
                                 declared_int = -1
                             if declared_int != cr_end - cr_start + 1:
-                                tmp_path.unlink(missing_ok=True)
+                                try:
+                                    tmp_path.unlink(missing_ok=True)
+                                except OSError:
+                                    pass
+                                state_mgr.delete()
                                 ledger.reset(0, 0)
+                                guard = _EntityGuard()
+                                known_total = 0
+                                resume_from = 0
                                 raise requests.ConnectionError(
                                     "206 Content-Length does not match Content-Range"
                                 )
                         if cr_total > 0:
+                            if cr_end >= cr_total:
+                                try:
+                                    tmp_path.unlink(missing_ok=True)
+                                except OSError:
+                                    pass
+                                state_mgr.delete()
+                                ledger.reset(0, 0)
+                                guard = _EntityGuard()
+                                known_total = 0
+                                resume_from = 0
+                                raise requests.ConnectionError(
+                                    "206 range exceeds declared total"
+                                )
                             total = cr_total
                         else:
                             try:
@@ -2146,6 +3028,39 @@ class DownloadController:
                             except (TypeError, ValueError):
                                 total = 0
                             total = max(total, resume_from)
+                        # If this is a resumed 206 and no strong validator
+                        # proved the old prefix belongs to this response, verify
+                        # overlapping samples before appending any suffix.
+                        if resume_from > 0 and not guard.strong_identity_verified:
+                            if not (
+                                loaded_single is not None
+                                and attempt == 1
+                                and resume_from == preflight_verified_size
+                            ):
+                                overlap_ok, overlap_reason = self._verify_tmp_overlap(
+                                    url,
+                                    tmp_path,
+                                    resume_from,
+                                    total or known_total or expected_size,
+                                )
+                                if not overlap_ok:
+                                    self._print(
+                                        "[yellow]? Existing temp prefix "
+                                        f"conflicts with the server ({overlap_reason}) "
+                                        "- restarting from zero.[/yellow]"
+                                    )
+                                    try:
+                                        tmp_path.unlink(missing_ok=True)
+                                    except OSError:
+                                        pass
+                                    state_mgr.delete()
+                                    ledger.reset(0, 0)
+                                    guard = _EntityGuard()
+                                    known_total = 0
+                                    resume_from = 0
+                                    raise requests.ConnectionError(
+                                        "single-stream resume overlap conflict"
+                                    )
                     else:
                         if identity_encoded:
                             try:
@@ -2157,19 +3072,28 @@ class DownloadController:
                             # not pretend Content-Length describes the decoded
                             # entity.
                             total = 0
+                        if resume_from > 0:
+                            try:
+                                tmp_path.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                            resume_from = 0
+                            ledger.reset(0, 0)
 
                     if total > 0:
                         if known_total and total != known_total:
-                            tmp_path.unlink(missing_ok=True)
+                            try:
+                                tmp_path.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                            state_mgr.delete()
                             ledger.reset(0, 0)
                             guard = _EntityGuard()
-                            # The next request must accept the new entity's
-                            # length; retaining the old value would keep
-                            # treating every retry as another size change.
                             known_total = 0
+                            resume_from = 0
                             self._print(
-                                "[yellow]⚠ Server file size changed during the "
-                                "download — restarting from zero.[/yellow]"
+                                "[yellow]? Server file size changed during the "
+                                "download - restarting from zero.[/yellow]"
                             )
                             raise requests.ConnectionError(
                                 "remote file size changed during download"
@@ -2177,6 +3101,15 @@ class DownloadController:
                         known_total = total
                         self._report_state["expected_length"] = total
                         self._report_state["length_known"] = True
+
+                    # Persist identity before any body bytes land so a crash or
+                    # power loss leaves a sidecar that lets a future process
+                    # distinguish the same entity from a replacement.
+                    self._save_resume_state(
+                        state_mgr, url, total or known_total, [], 1,
+                        guard, layout="single",
+                        final_url=getattr(response, "url", "") or "",
+                    )
 
                     progress_context = (
                         create_download_progress(speed_tracker)
@@ -2195,16 +3128,12 @@ class DownloadController:
                         )
                         downloaded = resume_from
                         mode = "ab" if resume_from > 0 else "wb"
-                        # The single-stream path shares the caller's ledger so a
-                        # fallback restart is an explicit, ordered reset rather
-                        # than a counter that silently rewinds.
                         ledger.set_total(total)
                         with open(tmp_path, mode, buffering=_PART_WRITE_BUFFER) as dest:
                             for raw_chunk in response.iter_content(chunk_size):
                                 if cancel_event.is_set() or self._ctl_cancelled(control):
+                                    self.last_error = "Cancelled"
                                     return False
-                                # Pause barrier #1: stop promptly at this chunk
-                                # boundary (event wait, no busy loop).
                                 if not self._ctl_wait(control):
                                     return False
                                 if not raw_chunk:
@@ -2212,8 +3141,6 @@ class DownloadController:
 
                                 self._throttle(len(raw_chunk), control)
 
-                                # Pause barrier #2: honour a pause that arrives
-                                # during the throttle sleep before writing.
                                 if not self._ctl_wait(control):
                                     return False
 
@@ -2223,8 +3150,7 @@ class DownloadController:
                                 if not first_byte_seen:
                                     first_byte_seen = True
                                     self._tighten_read_timeout(
-                                        response,
-                                        self._startup_timeouts(True, None)[1],
+                                        response, self._startup_timeouts(True, None)[1],
                                     )
                                     self._fire_first_byte()
 
@@ -2233,9 +3159,6 @@ class DownloadController:
                                 if progress is not None and task_id is not None:
                                     progress.update(task_id, advance=chunk_len)
 
-                            # Publish the exact final count: the per-chunk
-                            # reports are coalesced, so without this the last
-                            # few hundred kilobytes never reach the UI.
                             ledger.report(force=True)
                             dest.flush()
 
@@ -2248,10 +3171,6 @@ class DownloadController:
                         f"Incomplete download: {tmp_path.stat().st_size}/{total}"
                     )
 
-                # Apply the same completion/optional-checksum gate to the
-                # single-stream path as to the ranged path.  Historically this
-                # branch returned True without ever checking a user-supplied
-                # checksum.
                 output_ok, output_err = self._validate_output(
                     tmp_path,
                     total if self.config.verify_size else 0,
@@ -2262,11 +3181,14 @@ class DownloadController:
                 )
                 if not output_ok:
                     self.last_error = output_err
+                    self._report_state["checksum_verified"] = False
+                    self._report_state["structural_verified"] = False
                     self._print(f"[bold red]{output_err}")
                     try:
                         tmp_path.unlink(missing_ok=True)
                     except OSError:
                         pass
+                    state_mgr.delete()
                     return False
                 self._report_state["checksum_verified"] = bool(
                     verify_checksum and expected_hash
@@ -2275,7 +3197,8 @@ class DownloadController:
                     self.config.verify_size and total > 0
                 )
                 if verify_checksum and expected_hash:
-                    self._print("[green]✓ Checksum verified!")
+                    self._print("[green]Checksum verified![/green]")
+                state_mgr.delete()
                 safe_rename(tmp_path, file_path)
                 try:
                     actual_size = file_path.stat().st_size
@@ -2291,7 +3214,7 @@ class DownloadController:
                     ]
                 except OSError:
                     pass
-                self._print(f"[bold green]✓ Saved: {file_path}")
+                self._print(f"[bold green]Saved: {file_path}[/bold green]")
                 return True
 
             except (requests.RequestException, OSError) as exc:
@@ -2300,7 +3223,6 @@ class DownloadController:
                     _retry_after = _retry_after_seconds(exc)
                 except Exception:
                     _retry_after = None
-                # Same Referer-rejection fallback as the part path.
                 if (
                     status in (401, 403)
                     and not self.session.should_omit_referer(url)
@@ -2329,7 +3251,7 @@ class DownloadController:
                     detail = f" (HTTP {status})" if status else ""
                     self._print(
                         f"[red]Download failed (attempt {attempt}/{max_retries})"
-                        f"{detail}: {redact_secrets(str(exc))}"
+                        f"{detail}: {redact_secrets(str(exc))}[/red]"
                     )
                     return False
                 delay = _retry_delay(
@@ -2340,9 +3262,6 @@ class DownloadController:
                     retry_after=_retry_after,
                 )
                 if first_byte_seen and status is None:
-                    # Socket reset / truncated single stream: the temp file
-                    # already holds the delivered prefix, so resume quickly
-                    # instead of sleeping the server-rejection backoff.
                     delay = min(
                         delay,
                         _RESUME_RETRY_BASE * (2 ** min(attempt - 1, 2)),
@@ -2350,9 +3269,6 @@ class DownloadController:
                     if stalled:
                         delay = min(delay, _STALL_RETRY_DELAY)
                 if not first_byte_seen:
-                    # No body byte yet: these attempts are cheap, so never sleep
-                    # the exponential ladder's long tail and never sleep past the
-                    # phase budget.
                     delay = min(delay, _STARTUP_MAX_BACKOFF)
                     if time.monotonic() + delay > startup_deadline:
                         self.last_error = (
@@ -2362,8 +3278,6 @@ class DownloadController:
                         )
                         self._print(f"[red]{self.last_error}[/red]")
                         return False
-                # Defer sleep until the finally block has released the budget
-                # and meter slots (continue executes finally first).
                 next_retry_delay = delay
                 continue
             finally:
@@ -2418,11 +3332,13 @@ class DownloadController:
 
         One byte is enough: the validators live in the response headers.  Any
         failure returns empty strings, which the caller reads as "cannot tell"
-        — never as "changed", because refusing every resume after a transient
-        network blip would be worse than the risk it avoids.  A 429 is recorded
-        in the shared origin limiter so the transfer does not immediately hammer
-        the origin; a request during an active cooldown is skipped.
+        - never as "changed", because refusing every resume after a transient
+        network blip would be worse than the risk it avoids.  The final
+        response URL is recorded in ``self._last_validator_final_url`` so a
+        redirect to a different origin can be detected before trusting a
+        partial file.
         """
+        self._last_validator_final_url = ""
         try:
             if self._origin_limiter.gate_remaining(url) > 0.0:
                 return "", ""
@@ -2456,12 +3372,261 @@ class DownloadController:
                     except Exception:
                         pass
                     return "", ""
+                if getattr(response, "status_code", None) not in (200, 206):
+                    return "", ""
+                encoding = (
+                    response.headers.get("Content-Encoding") or ""
+                ).strip().lower()
+                if encoding not in ("", "identity", "none"):
+                    return "", ""
+                self._last_validator_final_url = str(
+                    getattr(response, "url", "") or ""
+                )
                 return (
                     (response.headers.get("ETag") or "").strip(),
                     (response.headers.get("Last-Modified") or "").strip(),
                 )
         except requests.RequestException:
             return "", ""
+
+    def _fetch_range_window(
+        self, url: str, start: int, end: int, total_size: int
+    ) -> tuple:
+        """Fetch exactly one small verified range window from the server.
+
+        Returns ``(bytes, error)``.  On any transport, HTTP, encoding or
+        Content-Range inconsistency the bytes are ``None`` and *error* explains
+        why; callers decide whether to skip a best-effort layout probe or treat
+        a resume-overlap failure as unsafe.
+        """
+        headers = build_browser_headers(
+            url,
+            self.config.user_agent,
+            range_header=f"bytes={start}-{end}",
+            accept="*/*",
+            omit_referer=self.session.should_omit_referer(url),
+        )
+        try:
+            with self.smart_request(
+                url,
+                headers=headers,
+                stream=True,
+                timeout=(
+                    float(self.config.probe_connect_timeout),
+                    float(self.config.probe_read_timeout),
+                ),
+                session=self.session.probe_session,
+            ) as response:
+                if getattr(response, "status_code", None) == 429:
+                    try:
+                        self._origin_limiter.note_rate_limit(
+                            getattr(response, "url", None) or url,
+                            retry_after_from_headers(response.headers),
+                        )
+                        self._count("origin_cooldowns")
+                    except Exception:
+                        pass
+                    return None, "HTTP 429 while verifying range"
+                range_ok, range_error = _validate_ranged_response(
+                    response, start, end, total_size
+                )
+                if not range_ok:
+                    return None, range_error
+                need = end - start + 1
+                data = bytearray()
+                raw = getattr(response, "raw", None)
+                if raw is not None and hasattr(raw, "read"):
+                    try:
+                        while len(data) < need:
+                            chunk = raw.read(need - len(data), decode_content=True)
+                            if not chunk:
+                                break
+                            data.extend(chunk)
+                    except Exception as exc:
+                        return None, f"{type(exc).__name__}: {exc}"
+                else:  # pragma: no cover - requests always exposes raw
+                    try:
+                        for chunk in response.iter_content(min(64 * 1024, need)):
+                            if not chunk:
+                                continue
+                            data.extend(chunk)
+                            if len(data) >= need:
+                                break
+                    except Exception as exc:
+                        return None, f"{type(exc).__name__}: {exc}"
+                if len(data) < need:
+                    return None, f"short verification body ({len(data)}/{need})"
+                # Return the warm connection to the pool when the response
+                # carried exactly this validated range and full byte count;
+                # otherwise let the context manager close it safely.
+                try:
+                    declared_len = response.headers.get("Content-Length")
+                    declared_ok = (
+                        declared_len is not None
+                        and int(declared_len) == need
+                    )
+                    span = _content_range_span(
+                        response.headers.get("Content-Range") or ""
+                    )
+                    exact_range = (
+                        span is not None
+                        and span[0] == start
+                        and span[1] == end
+                    )
+                    if declared_ok and exact_range and len(data) == need:
+                        response._content_consumed = True
+                except Exception:
+                    pass
+                return bytes(data[:need]), ""
+        except requests.RequestException as exc:
+            return None, f"{type(exc).__name__}: {exc}"
+        except Exception as exc:
+            return None, f"{type(exc).__name__}: {exc}"
+
+    @staticmethod
+    def _collect_overlap_windows(spans: list) -> tuple:
+        """Read small local sample windows from existing partial/verified data.
+
+        Each span is ``(absolute_start, length, source_path, base_seek)`` where
+        ``base_seek`` is the file offset corresponding to ``absolute_start``.
+        Every span gets start / middle / end samples (deduplicated and capped)
+        so identical bytes can be confirmed and conflicts detected cheaply.
+        """
+        window = 64
+        raw_windows = []
+        seen = set()
+        for span_start, span_len, source_path, base_seek in spans:
+            try:
+                span_start = int(span_start)
+                span_len = int(span_len)
+                base_seek = int(base_seek)
+            except (TypeError, ValueError):
+                return None, "invalid partial-span coordinates"
+            if span_len <= 0:
+                continue
+            length = min(window, span_len)
+            starts = [span_start]
+            if span_len > length:
+                starts.append(span_start + (span_len - length) // 2)
+                starts.append(span_start + span_len - length)
+            for abs_start in starts:
+                file_offset = base_seek + (abs_start - span_start)
+                key = (abs_start, length, str(source_path), file_offset)
+                if key in seen:
+                    continue
+                seen.add(key)
+                try:
+                    with open(source_path, "rb") as handle:
+                        handle.seek(file_offset)
+                        local = handle.read(length)
+                except OSError as exc:
+                    return None, f"could not read existing partial bytes: {exc}"
+                if len(local) != length:
+                    return None, (
+                        f"existing partial bytes at offset {abs_start} are short "
+                        f"({len(local)}/{length})"
+                    )
+                raw_windows.append((abs_start, abs_start + length - 1, local))
+        raw_windows.sort(key=lambda item: item[0])
+        if len(raw_windows) > 24:
+            last = len(raw_windows) - 1
+            keep = sorted({round(i * last / 23) for i in range(24)})
+            raw_windows = [raw_windows[i] for i in keep]
+        return raw_windows, ""
+
+    def _verify_spans_overlap(
+        self, url: str, spans: list, total_size: int
+    ) -> tuple:
+        """Compare sampled existing bytes with fresh server range responses.
+
+        Returns ``(True, "")`` when every sample matches, otherwise
+        ``(False, reason)``.  A conflicting or unverifiable overlap is never
+        trusted and causes the caller to discard the partial data safely.
+        """
+        windows, error = self._collect_overlap_windows(spans)
+        if windows is None:
+            return False, error
+        if not windows:
+            return True, ""
+        try:
+            if self._origin_limiter.gate_remaining(url) > 0.0:
+                return False, "origin is cooling down after HTTP 429"
+        except Exception:
+            pass
+        # Ensure the probe session exists before worker threads access it.
+        _ = self.session.probe_session
+
+        def check(item):
+            start, end, local = item
+            remote, err = self._fetch_range_window(url, start, end, total_size)
+            return start, local, remote, err
+
+        results = []
+        if len(windows) == 1:
+            results.append(check(windows[0]))
+        else:
+            pool = ThreadPoolExecutor(
+                max_workers=min(8, len(windows)),
+                thread_name_prefix="n13-verify",
+            )
+            try:
+                futures = [pool.submit(check, item) for item in windows]
+                for future in futures:
+                    results.append(future.result())
+            finally:
+                pool.shutdown(wait=True)
+        for start, local, remote, err in results:
+            if err:
+                return (
+                    False,
+                    f"could not verify existing partial bytes at offset {start}: {err}",
+                )
+            if remote != local:
+                return (
+                    False,
+                    f"Integrity check failed: existing partial bytes at offset "
+                    f"{start} conflict with the server's current content.",
+                )
+        return True, ""
+
+    def _verify_resume_overlap(
+        self, url: str, loaded, file_path: Path, total_size: int
+    ) -> tuple:
+        """Verify already-written resume prefixes when no strong ETag proves identity."""
+        spans = []
+        layout = getattr(loaded, "layout", "parts")
+        if layout == "direct":
+            try:
+                file_size = file_path.stat().st_size if file_path.exists() else 0
+            except OSError:
+                file_size = 0
+            for part in sorted(loaded.parts, key=lambda p: p.start):
+                reachable = max(0, min(part.end + 1, file_size, total_size) - part.start)
+                written = min(max(0, part.written), part.size, reachable)
+                if written > 0:
+                    spans.append((part.start, written, file_path, part.start))
+        elif layout == "parts":
+            for part in sorted(loaded.parts, key=lambda p: p.start):
+                try:
+                    actual = (
+                        min(part.size, part.path.stat().st_size)
+                        if part.path.exists()
+                        else 0
+                    )
+                except OSError:
+                    actual = 0
+                if actual > 0:
+                    spans.append((part.start, actual, part.path, 0))
+        return self._verify_spans_overlap(url, spans, total_size)
+
+    def _verify_tmp_overlap(
+        self, url: str, tmp_path: Path, resume_from: int, total_size: int
+    ) -> tuple:
+        """Verify a pre-existing single-stream temp prefix against the server."""
+        if resume_from <= 0:
+            return True, ""
+        spans = [(0, int(resume_from), tmp_path, 0)]
+        return self._verify_spans_overlap(url, spans, total_size)
 
     def _verify_part_layout(
         self,
@@ -2472,21 +3637,13 @@ class DownloadController:
         """Cross-check the assembled byte layout against the server itself.
 
         Header validation proves a 206 *claims* to carry the requested range;
-        it cannot prove the body is really those bytes.  A server that honours
-        the header but always sends from offset 0 produces a file of exactly
-        the right length made of repeated leading bytes — right size, wrong
-        content, which is precisely the failure that made finished movies stop
-        playing partway through.
-
-        The check is one small ranged request straddling the first part
-        boundary, compared byte-for-byte against what the parts actually hold.
-        That catches a body/offset mismatch, a part written in the wrong order,
-        and a gap at the seam, for the cost of ~64 bytes and one round trip.
-
-        Deliberately best-effort: if the probe itself cannot be made (server
-        refuses the range, network hiccup, rate limit) the download is *not*
-        failed on suspicion — we simply cannot prove it either way, and saying
-        so is better than inventing a verdict.
+        it cannot prove the body is really those bytes.  The old check probed
+        only the first seam, so a wrong-offset body in a later segment still
+        passed as success (reproduced with a handler that shifted every range
+        starting in the second half of the file).  We now verify every seam
+        (both sides of each boundary) and, for reasonably sized plans, the
+        midpoint of each part.  Probes run in a small bounded pool so the
+        extra coverage costs roughly one round trip rather than N round trips.
         """
         if len(parts) < 2 or total_size <= 0:
             return True, ""
@@ -2499,97 +3656,148 @@ class DownloadController:
             pass
 
         ordered = sorted(parts, key=lambda p: p.start)
-        seam = ordered[0].end
-        window = 64
-        start = max(0, seam - window // 2)
-        end = min(total_size - 1, start + window - 1)
-        if end <= start:
-            return True, ""
-
-        headers = build_browser_headers(
-            url,
-            self.config.user_agent,
-            range_header=f"bytes={start}-{end}",
-            accept="*/*",
-            omit_referer=self.session.should_omit_referer(url),
-        )
-        try:
-            response = self.smart_request(
-                url,
-                headers=headers,
-                stream=True,
-                timeout=(
-                    float(self.config.probe_connect_timeout),
-                    float(self.config.probe_read_timeout),
-                ),
-                session=self.session.probe_session,
-            )
-        except requests.RequestException as exc:
-            log.debug("layout probe skipped (%s)", redact_secrets(str(exc)))
-            return True, ""
-
-        try:
-            if getattr(response, "status_code", None) == 429:
-                try:
-                    self._origin_limiter.note_rate_limit(
-                        getattr(response, "url", None) or url,
-                        retry_after_from_headers(response.headers),
-                    )
-                    self._count("origin_cooldowns")
-                except Exception:
-                    pass
-                return True, ""
-            if response.status_code != 206:
-                # The server will not serve this range on demand; the transfer
-                # itself already validated every part it did serve.
-                return True, ""
-            encoding = (
-                response.headers.get("Content-Encoding") or ""
-            ).strip().lower()
-            if encoding not in ("", "identity", "none"):
-                return True, ""
-            span = _content_range_span(response.headers.get("Content-Range", ""))
-            if span is None or span[0] != start:
-                return True, ""
-            probe = response.content[: end - start + 1]
-        except requests.RequestException:
-            return True, ""
-        finally:
-            response.close()
-
-        if len(probe) != end - start + 1:
-            return True, ""
-
-        # Compare against the bytes the parts actually hold at that offset.
-        assembled = bytearray()
-        position = start
+        covered = 0
         for part in ordered:
-            if position > end:
-                break
-            if not (part.start <= position <= part.end):
-                continue
-            offset = position - part.start
-            take = min(part.size - offset, end - position + 1)
-            try:
-                with open(part.path, "rb") as handle:
-                    # A direct-write part shares the destination file, so its
-                    # intra-part offset must be translated to the file's
-                    # absolute offset.  Legacy .partN files stay at zero.
-                    handle.seek(part.start + offset if part.shared else offset)
-                    assembled += handle.read(take)
-            except OSError:
-                return True, ""
-            position += take
-
-        if len(assembled) != len(probe):
-            return True, ""
-        if bytes(assembled) != probe:
+            if part.start != covered or part.end < part.start or part.end >= total_size:
+                return (
+                    False,
+                    "Integrity check failed: segment layout has a gap, overlap "
+                    "or out-of-range boundary.",
+                )
+            covered = part.end + 1
+        if covered != total_size:
             return (
                 False,
-                "Integrity check failed: the downloaded bytes around offset "
-                f"{start} do not match what the server returns for that range. "
-                "The file would have been the right size but the wrong content.",
+                "Integrity check failed: segment layout does not cover the "
+                "declared entity length.",
             )
+
+        probe_windows = []
+        seen_windows = set()
+
+        def _add_window(start: int, end: int) -> None:
+            start = max(0, min(int(start), total_size - 1))
+            end = max(start, min(int(end), total_size - 1))
+            if end < start:
+                return
+            key = (start, end)
+            if key in seen_windows:
+                return
+            seen_windows.add(key)
+            probe_windows.append(key)
+
+        # Every adjacent-part seam window straddles a boundary.  To keep the
+        # verification cost bounded (and roughly one round trip like the old
+        # single-seam check), select at most 8 windows evenly across the plan;
+        # small plans also get each part's midpoint when the budget remains.
+        seam_windows = []
+        for prev, cur in zip(ordered, ordered[1:]):
+            seam = prev.end
+            seam_windows.append((
+                max(0, seam - 15), min(total_size - 1, seam + 15 + 1)
+            ))
+        if len(seam_windows) > 8:
+            last = len(seam_windows) - 1
+            keep = sorted({round(i * last / 7) for i in range(8)})
+            for idx in keep:
+                _add_window(*seam_windows[idx])
+        else:
+            for start, end in seam_windows:
+                _add_window(start, end)
+            remaining = 8 - len(probe_windows)
+            if remaining > 0:
+                mid_windows = []
+                for part in ordered:
+                    center = part.start + max(0, (part.size - 1) // 2)
+                    mid_windows.append((
+                        max(part.start, center - 15),
+                        min(part.end, center + 15),
+                    ))
+                if len(mid_windows) > remaining:
+                    last = len(mid_windows) - 1
+                    keep = sorted({
+                        round(i * last / max(1, remaining - 1))
+                        for i in range(remaining)
+                    })
+                    mid_windows = [mid_windows[i] for i in keep]
+                for start, end in mid_windows:
+                    _add_window(start, end)
+
+        if not probe_windows:
+            return True, ""
+
+        def _read_layout_window(start: int, end: int):
+            assembled = bytearray()
+            position = start
+            for part in ordered:
+                if position > end:
+                    break
+                if not (part.start <= position <= part.end):
+                    continue
+                offset = position - part.start
+                take = min(part.size - offset, end - position + 1)
+                try:
+                    with open(part.path, "rb") as handle:
+                        handle.seek(part.start + offset if part.shared else offset)
+                        chunk = handle.read(take)
+                except OSError:
+                    return None
+                if len(chunk) != take:
+                    return None
+                assembled.extend(chunk)
+                position += take
+            if position <= end or len(assembled) != end - start + 1:
+                return None
+            return bytes(assembled)
+
+        probes = []
+        for start, end in probe_windows:
+            local = _read_layout_window(start, end)
+            if local is None:
+                return (
+                    False,
+                    f"Integrity check failed: could not read downloaded bytes "
+                    f"around offset {start} for layout verification.",
+                )
+            probes.append((start, end, local))
+
+        # Make sure the probe session exists before pool workers use it.
+        _ = self.session.probe_session
+
+        def _query(item):
+            start, end, local = item
+            remote, err = self._fetch_range_window(url, start, end, total_size)
+            return start, local, remote, err
+
+        results = []
+        if len(probes) == 1:
+            results.append(_query(probes[0]))
+        else:
+            pool = ThreadPoolExecutor(
+                max_workers=min(8, len(probes)),
+                thread_name_prefix="n13-verify",
+            )
+            try:
+                futures = [pool.submit(_query, item) for item in probes]
+                for future in futures:
+                    results.append(future.result())
+            finally:
+                pool.shutdown(wait=True)
+
+        for start, local, probe, err in results:
+            if err:
+                log.debug(
+                    "layout probe at offset %d skipped (%s)",
+                    start, redact_secrets(err),
+                )
+                continue
+            if probe != local:
+                return (
+                    False,
+                    "Integrity check failed: the downloaded bytes around offset "
+                    f"{start} do not match what the server returns for that range. "
+                    "The file would have been the right size but the wrong content.",
+                )
         return True, ""
 
     def wait_for_schedule(self, control=None) -> None:
@@ -2632,6 +3840,12 @@ class DownloadController:
         """
         self._report = None
         self._active_optimizer = None
+        self._transfer_url = ""
+        self._observed_final_url = ""
+        self._entity_conflict_tolerated = False
+        # Timestamp until which a slow local write is assumed to be the disk,
+        # not the network: the transfer watchdog pauses shedding meanwhile.
+        self._disk_slow_until = 0.0
         # Per-attempt hooks for the expiring server profile (in-memory only).
         self._profile_optimizer = None
         self._profile_origin = ""
@@ -2834,6 +4048,8 @@ class DownloadController:
                     "using original URL.[/dim]"
                 )
 
+        self._transfer_url = transfer_url
+
         if filename:
             self._print(f"[green]✓ Detected file: {filename}[/green]")
         if total_size > 0:
@@ -2909,21 +4125,49 @@ class DownloadController:
             total=total_size, initial=0, callback=progress_callback
         )
 
+        trusted_checksum = False
+        if verify_checksum and expected_hash:
+            try:
+                detect_hash_algorithm(expected_hash)
+                trusted_checksum = True
+            except (TypeError, ValueError):
+                trusted_checksum = False
+
         if not can_resume:
             self._report_state["strategy"] = "single-stream"
+            # A single-stream call can reuse only a matching "single" sidecar
+            # plus its .tmp prefix.  Any stale ranged/direct/corrupt sidecar or
+            # artifacts are discarded first so their bytes can never be
+            # mistaken for the new transfer's prefix.
+            if state_path.exists():
+                prior_state = DownloadState(state_path).load()
+                compatible = bool(
+                    prior_state is not None
+                    and prior_state.layout == "single"
+                    and prior_state.url == url
+                    and (
+                        not prior_state.total_size
+                        or not total_size
+                        or prior_state.total_size == total_size
+                    )
+                )
+                if not compatible:
+                    if prior_state is not None and prior_state.layout != "single":
+                        self._cleanup_stale_download_artifacts(file_path, prior_state)
+                    else:
+                        self._cleanup_stale_download_artifacts(file_path, None)
             try:
                 ok = self.single_thread_download(
                     transfer_url, file_path, ledger, control=control,
                     meter=self._meter,
                     verify_checksum=verify_checksum,
                     expected_hash=expected_hash or "",
+                    expected_size=total_size,
                 )
                 self._timeline.mark("done")
                 self._log_timeline(url, "ok" if ok else "failed")
                 return ok
             finally:
-                # Single-thread downloads do not create a DownloadState, but
-                # cancellation and pause controls still use this shared context.
                 DownloadContext.clear()
 
         if self._ctl_cancelled(control):
@@ -2933,34 +4177,133 @@ class DownloadController:
             return False
 
         state_mgr = DownloadState(state_path)
+        state_file_present = state_path.exists()
         loaded = state_mgr.load()
+        if loaded is not None and loaded.layout == "single":
+            # A single-stream sidecar does not describe a ranged part layout;
+            # the ranged path starts clean rather than trusting a .tmp prefix.
+            self._print(
+                "[yellow]Resume state belongs to a single-stream attempt; "
+                "starting fresh for ranged layout.[/yellow]"
+            )
+            self._cleanup_stale_download_artifacts(file_path, None)
+            loaded = None
+        elif loaded is None and state_file_present:
+            self._print(
+                "[yellow]Resume state was unreadable or corrupt - discarding "
+                "stale partial metadata.[/yellow]"
+            )
+            self._cleanup_stale_download_artifacts(file_path, None)
+        if loaded is not None and not _parts_within_directory(loaded.parts, directory):
+            self._print(
+                "[yellow]Resume state rejected (invalid part paths). "
+                "Starting fresh.[/yellow]"
+            )
+            self._cleanup_stale_download_artifacts(file_path, None)
+            loaded = None
         if loaded is not None and (
             loaded.url != url or loaded.total_size != total_size
         ):
             # A state file for a different URL or a different length describes a
             # different entity; its offsets mean nothing here.
+            self._cleanup_stale_download_artifacts(file_path, loaded)
             loaded = None
+        if loaded is not None and loaded.final_url and transfer_url != url:
+            old_origin = origin_key(loaded.final_url)
+            new_origin = origin_key(transfer_url)
+            if old_origin and new_origin and old_origin != new_origin:
+                self._print(
+                    "[yellow]Redirect destination changed since this download "
+                    "was paused - discarding the old partial data and starting "
+                    "over.[/yellow]"
+                )
+                self._cleanup_stale_download_artifacts(file_path, loaded)
+                loaded = None
+
         entity_guard = _EntityGuard(
             etag=loaded.etag if loaded is not None else "",
             last_modified=loaded.last_modified if loaded is not None else "",
         )
-        if loaded is not None and (loaded.etag or loaded.last_modified):
-            # The resource may have been re-published since the state was
-            # written.  One tiny range request answers that before a single
-            # byte is appended to yesterday's data.
-            current_etag, current_modified = self._fetch_validators(transfer_url)
-            verdict = loaded.identity_matches(current_etag, current_modified)
-            if verdict is False:
+        if loaded is not None:
+            # Clamp direct prefixes to the actual destination tail before any
+            # overlap sample reads them; a stale state can only over-claim.
+            if loaded.layout == "direct":
+                try:
+                    available_tail = (
+                        file_path.stat().st_size if file_path.exists() else 0
+                    )
+                except OSError:
+                    available_tail = 0
+                for part in loaded.parts:
+                    reachable = max(
+                        0, min(part.end + 1, available_tail) - part.start
+                    )
+                    part.written = min(max(0, part.written), reachable)
+
+            identity_proven_strong = False
+            identity_conflict = False
+            if loaded.etag or loaded.last_modified:
+                # The resource may have been re-published since the state was
+                # written.  One tiny range request answers that before a single
+                # byte is appended to yesterday's data.
+                current_etag, current_modified = self._fetch_validators(
+                    transfer_url
+                )
+                if loaded.final_url and getattr(
+                    self, "_last_validator_final_url", ""
+                ):
+                    if origin_key(self._last_validator_final_url) != origin_key(
+                        loaded.final_url
+                    ):
+                        identity_conflict = True
+                verdict = _resume_validator_verdict(
+                    loaded.etag, loaded.last_modified,
+                    current_etag, current_modified,
+                )
+                if verdict == "conflict":
+                    identity_conflict = True
+                elif verdict == "strong" and not identity_conflict:
+                    identity_proven_strong = True
+            elif loaded.final_url and transfer_url == url:
+                # No validators to compare, but the redirect destination can
+                # still be checked against the stored final origin.
+                self._fetch_validators(transfer_url)
+                if getattr(self, "_last_validator_final_url", ""):
+                    if origin_key(self._last_validator_final_url) != origin_key(
+                        loaded.final_url
+                    ):
+                        identity_conflict = True
+            if identity_conflict:
                 self._print(
-                    "[yellow]⚠ The file on the server has changed since this "
-                    "download was paused — discarding the partial data and "
+                    "[yellow]The file on the server has changed since this "
+                    "download was paused - discarding the partial data and "
                     "starting over.[/yellow]"
                 )
-                for stale in loaded.parts:
-                    stale.path.unlink(missing_ok=True)
-                state_mgr.delete()
+                self._cleanup_stale_download_artifacts(file_path, loaded)
                 loaded = None
                 entity_guard = _EntityGuard()
+            elif loaded is not None and not identity_proven_strong:
+                # Weak/missing validators cannot prove byte identity.  Before
+                # trusting any existing prefix, compare sample windows around
+                # its start/middle/end with the server's current bytes.
+                overlap_ok, overlap_reason = self._verify_resume_overlap(
+                    transfer_url, loaded, file_path, total_size
+                )
+                if not overlap_ok:
+                    self._print(
+                        "[yellow]Existing partial data could not be proven "
+                        f"identical ({overlap_reason}) - discarding it and "
+                        "starting over.[/yellow]"
+                    )
+                    self._cleanup_stale_download_artifacts(file_path, loaded)
+                    loaded = None
+                    entity_guard = _EntityGuard()
+                else:
+                    self._print(
+                        "[dim]Existing partial bytes overlap-verified against "
+                        "the server.[/dim]"
+                    )
+        parts: Optional[List[DownloadPart]] = None
         parts: Optional[List[DownloadPart]] = None
         effective_threads = self.config.num_threads
         optimizer = None
@@ -3112,6 +4455,9 @@ class DownloadController:
             parts = None
 
         if parts is None:
+            # A fresh ranged plan must never inherit orphan .partN/.tmp bytes
+            # or an old sidecar left next to the chosen destination name.
+            self._cleanup_stale_download_artifacts(file_path, None)
             use_direct = supports_range and total_size > 0 and effective_threads > 1
             if use_direct:
                 # Write each range straight into its final offset.  There is no
@@ -3125,7 +4471,10 @@ class DownloadController:
                 layout = "direct"
                 try:
                     file_path.parent.mkdir(parents=True, exist_ok=True)
-                    file_path.touch(exist_ok=True)
+                    # Truncate/create so stale bytes from an unreusable partial
+                    # can never survive in a range that has not been written.
+                    with open(file_path, "wb"):
+                        pass
                 except OSError as exc:
                     self.last_error = (
                         f"Cannot create the destination file {file_path}: {exc}"
@@ -3165,11 +4514,35 @@ class DownloadController:
         # so the task stays in STARTING while the parts are still connecting.
         # Announcing it here made a silent server look like a running transfer.
         DownloadContext.begin(
-            state_mgr, url, total_size, parts, effective_threads, layout=layout
+            state_mgr, url, total_size, parts, effective_threads, layout=layout,
+            entity_guard=entity_guard, final_url=transfer_url,
         )
 
         already_bytes = sum(p.downloaded_size for p in parts)
         pending_parts = [p for p in parts if not p.is_complete]
+
+        # Direct-layout ranges can be split at their written frontier by an
+        # idle worker (tail work-stealing) and watched for stalls/slow sockets.
+        coordinator: Optional[PartCoordinator] = None
+        if layout == "direct" and pending_parts:
+            try:
+                coordinator = PartCoordinator(
+                    parts,
+                    build_split_floor(
+                        part_min_size,
+                        int(getattr(self.config, "min_part_size", 0) or 0),
+                    ),
+                )
+            except Exception:
+                coordinator = None
+
+        def _state_parts() -> List[DownloadPart]:
+            return coordinator.snapshot() if coordinator is not None else parts
+
+        try:
+            DownloadContext.set_parts_getter(_state_parts)
+        except Exception:
+            pass
 
         speed_tracker = SpeedTracker(
             window_size=self.config.speed_window_size,
@@ -3193,8 +4566,8 @@ class DownloadController:
             def _checkpoint_loop() -> None:
                 while not checkpoint_stop.wait(5.0):
                     self._save_resume_state(
-                        state_mgr, url, total_size, parts, effective_threads,
-                        entity_guard, layout=layout,
+                        state_mgr, url, total_size, _state_parts(),
+                        effective_threads, entity_guard, layout=layout,
                     )
 
             checkpoint_thread = threading.Thread(
@@ -3257,54 +4630,157 @@ class DownloadController:
                         )
                     else:
                         pool_workers = max(len(pending_parts), self.config.num_threads)
-                    pool = _new_part_pool(pool_workers)
                     range_state = _RangeState()
 
-                    def _run_part(part: DownloadPart) -> bool:
-                        try:
-                            return self.download_part(
-                                transfer_url,
-                                part,
-                                progress,
-                                task_id,
-                                ledger,
-                                speed_tracker,
-                                total_size,
-                                control,
-                                optimizer=optimizer,
-                                range_state=range_state,
-                                entity_guard=entity_guard,
-                                meter=self._meter,
-                                # The connection slot is acquired per network
-                                # attempt inside download_part, so a part
-                                # sleeping in retry backoff never parks a
-                                # governed connection slot while healthy
-                                # queued ranges could be transferring.
-                                slot_governor=governor,
-                            )
-                        finally:
-                            # Reconcile upwards against what is actually on
-                            # disk: the part handles are buffered, so the sum of
-                            # part sizes can lag the ledger.  Never lower it -
-                            # that would make the bar jump backwards when one
-                            # part finishes while another still has data in
-                            # flight.
-                            ledger.raise_to(sum(p.downloaded_size for p in parts))
+                    if coordinator is not None:
+                        # Dynamic workers: claim queued ranges, and when the
+                        # queue is empty split a lagging active range's
+                        # remaining bytes for an idle connection so the tail
+                        # is finished by spare workers instead of one socket.
+                        worker_count = max(1, int(pool_workers))
+                        pool = _new_part_pool(worker_count)
+                        steal_min_eta = max(
+                            0.75, min(4.0, float(probe_latency_s or 0.0) * 2.0)
+                        )
 
-                    try:
-                        futures = {pool.submit(_run_part, p): p for p in pending_parts}
-                        for future in as_completed(futures):
-                            part = futures[future]
+                        def _run_worker_loop() -> List[DownloadPart]:
+                            local_failed: List[DownloadPart] = []
+                            while not self._ctl_cancelled(control):
+                                if range_state.unusable:
+                                    break
+                                part = coordinator.next_part()
+                                if part is None:
+                                    if range_state.unusable:
+                                        break
+                                    part = coordinator.try_steal(
+                                        min_eta_s=steal_min_eta,
+                                    )
+                                    if part is None:
+                                        if not coordinator.has_pending_work():
+                                            break
+                                        coordinator.wait_for_change(0.05)
+                                        continue
+                                try:
+                                    ok = self.download_part(
+                                        transfer_url,
+                                        part,
+                                        progress,
+                                        task_id,
+                                        ledger,
+                                        speed_tracker,
+                                        total_size,
+                                        control,
+                                        optimizer=optimizer,
+                                        range_state=range_state,
+                                        entity_guard=entity_guard,
+                                        meter=self._meter,
+                                        slot_governor=governor,
+                                        coordinator=coordinator,
+                                        tolerate_entity_conflict=trusted_checksum,
+                                    )
+                                except Exception as exc:
+                                    self._print(
+                                        f"[red]Part {part.index} error: {exc}"
+                                    )
+                                    ok = False
+                                finally:
+                                    try:
+                                        ledger.raise_to(coordinator.total_written())
+                                    except Exception:
+                                        pass
+                                if not ok:
+                                    local_failed.append(part)
+                                    if self._ctl_cancelled(control) or range_state.unusable:
+                                        break
+                            return local_failed
+
+                        try:
+                            worker_futures = [
+                                pool.submit(_run_worker_loop)
+                                for _ in range(worker_count)
+                            ]
+                            pending_futures = set(worker_futures)
+                            while pending_futures:
+                                if self._ctl_cancelled(control):
+                                    coordinator.abort_all("cancel")
+                                elif range_state.unusable:
+                                    # Entity/range conflict makes the whole
+                                    # ranged plan void.  Stop in-flight range
+                                    # bodies now instead of downloading bytes
+                                    # that will be discarded before fallback.
+                                    coordinator.abort_all("unusable")
+                                done, pending_futures = futures_wait(
+                                    pending_futures, timeout=0.15
+                                )
+                                for fut in done:
+                                    try:
+                                        failed_parts.extend(fut.result())
+                                    except Exception as exc:
+                                        self._print(
+                                            f"[red]Worker error: {exc}"
+                                        )
+                                if pending_futures:
+                                    try:
+                                        self._monitor_transfer(
+                                            coordinator, control, probe_latency_s
+                                        )
+                                    except Exception:
+                                        pass
+                            if getattr(coordinator, "total_splits", 0):
+                                self._count(
+                                    "suffix_splits", coordinator.total_splits
+                                )
+                        finally:
+                            pool.shutdown(wait=False)
+                    else:
+                        pool = _new_part_pool(pool_workers)
+
+                        def _run_part(part: DownloadPart) -> bool:
                             try:
-                                if not future.result():
+                                return self.download_part(
+                                    transfer_url,
+                                    part,
+                                    progress,
+                                    task_id,
+                                    ledger,
+                                    speed_tracker,
+                                    total_size,
+                                    control,
+                                    optimizer=optimizer,
+                                    range_state=range_state,
+                                    entity_guard=entity_guard,
+                                    meter=self._meter,
+                                    # The connection slot is acquired per network
+                                    # attempt inside download_part, so a part
+                                    # sleeping in retry backoff never parks a
+                                    # governed connection slot while healthy
+                                    # queued ranges could be transferring.
+                                    slot_governor=governor,
+                                    tolerate_entity_conflict=trusted_checksum,
+                                )
+                            finally:
+                                # Reconcile upwards against what is actually on
+                                # disk: the part handles are buffered, so the sum of
+                                # part sizes can lag the ledger.  Never lower it -
+                                # that would make the bar jump backwards when one
+                                # part finishes while another still has data in
+                                # flight.
+                                ledger.raise_to(sum(p.downloaded_size for p in parts))
+
+                        try:
+                            futures = {pool.submit(_run_part, p): p for p in pending_parts}
+                            for future in as_completed(futures):
+                                part = futures[future]
+                                try:
+                                    if not future.result():
+                                        failed_parts.append(part)
+                                except Exception as exc:
+                                    self._print(f"[red]Part {part.index} error: {exc}")
                                     failed_parts.append(part)
-                            except Exception as exc:
-                                self._print(f"[red]Part {part.index} error: {exc}")
-                                failed_parts.append(part)
-                    finally:
-                        # Every future has been collected (or the transfer was
-                        # abandoned); the executor has nothing left to own.
-                        pool.shutdown(wait=False)
+                        finally:
+                            # Every future has been collected (or the transfer was
+                            # abandoned); the executor has nothing left to own.
+                            pool.shutdown(wait=False)
 
                     completed = max(
                         ledger.completed, sum(p.downloaded_size for p in parts)
@@ -3318,7 +4794,7 @@ class DownloadController:
                     self._timeline.mark("transferred")
 
                 if self._ctl_cancelled(control):
-                    self._save_resume_state(state_mgr, url, total_size, parts, effective_threads, entity_guard, layout=layout)
+                    self._save_resume_state(state_mgr, url, total_size, _state_parts(), effective_threads, entity_guard, layout=layout)
                     self.last_error = "Cancelled"
                     self._print(
                         "[yellow]Download cancelled. State saved for resume.[/yellow]"
@@ -3353,6 +4829,7 @@ class DownloadController:
                             meter=self._meter,
                             verify_checksum=verify_checksum,
                             expected_hash=expected_hash or "",
+                            expected_size=total_size,
                         )
                         self._timeline.mark("done")
                         self._log_timeline(url, "ok (single-stream fallback)")
@@ -3361,7 +4838,7 @@ class DownloadController:
                         DownloadContext.clear()
 
                 if failed_parts:
-                    self._save_resume_state(state_mgr, url, total_size, parts, effective_threads, entity_guard, layout=layout)
+                    self._save_resume_state(state_mgr, url, total_size, _state_parts(), effective_threads, entity_guard, layout=layout)
                     self.last_error = (
                         self.last_error
                         or f"{len(failed_parts)} part(s) failed — will resume on retry"
@@ -3373,7 +4850,7 @@ class DownloadController:
                     return False
 
                 if not all(p.is_complete for p in parts):
-                    self._save_resume_state(state_mgr, url, total_size, parts, effective_threads, entity_guard, layout=layout)
+                    self._save_resume_state(state_mgr, url, total_size, _state_parts(), effective_threads, entity_guard, layout=layout)
                     self.last_error = self.last_error or "Some parts incomplete — will resume on retry"
                     self._print("[bold red]Some parts incomplete. Re-run to resume.")
                     return False
@@ -3387,13 +4864,57 @@ class DownloadController:
                     transfer_url, parts, total_size
                 )
                 if not layout_ok:
+                    _stop_checkpoint()
+                    # The bytes on disk failed the server cross-check.  Do not
+                    # leave a full-sized wrong file path behind where a user or
+                    # another program could mistake it for a finished download;
+                    # keep only the state marker so a retry starts cleanly.
+                    try:
+                        if layout == "direct":
+                            file_path.unlink(missing_ok=True)
+                        else:
+                            for part in parts:
+                                part.path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
                     self._save_resume_state(
-                        state_mgr, url, total_size, parts, effective_threads,
+                        state_mgr, url, total_size, _state_parts(), effective_threads,
                         entity_guard, layout=layout,
                     )
                     self.last_error = layout_err
                     self._print(f"[bold red]{layout_err}")
                     self._log_timeline(url, "layout-mismatch")
+                    if trusted_checksum and entity_guard.changed:
+                        self._print(
+                            "[yellow]Ranged responses conflicted; retrying as "
+                            "one continuous stream so the trusted checksum can "
+                            "verify the authoritative entity.[/yellow]"
+                        )
+                        self._cleanup_stale_download_artifacts(file_path, None)
+                        ledger.reset(0)
+                        self.last_error = ""
+                        self._report_state.update(
+                            strategy="single-stream", parts=[], segments=[],
+                            validation="", checksum_verified=False,
+                            structural_verified=False,
+                        )
+                        try:
+                            ok = self.single_thread_download(
+                                transfer_url, file_path, ledger, control=control,
+                                meter=self._meter,
+                                verify_checksum=verify_checksum,
+                                expected_hash=expected_hash or "",
+                                expected_size=total_size,
+                            )
+                            self._timeline.mark("done")
+                            self._log_timeline(
+                                url,
+                                "ok (single-stream fallback after layout conflict)"
+                                if ok else "failed",
+                            )
+                            return ok
+                        finally:
+                            DownloadContext.clear()
                     return False
 
             # Freeze the per-segment accounting here: after a legacy merge the
@@ -3407,6 +4928,19 @@ class DownloadController:
                 )
                 for p in parts
             ]
+            if self._ctl_cancelled(control):
+                self.last_error = "Cancelled"
+                self._print(
+                    "[yellow]Download cancelled before final assembly. "
+                    "State saved for resume.[/yellow]"
+                )
+                self._save_resume_state(
+                    state_mgr, url, total_size, _state_parts(), effective_threads,
+                    entity_guard, layout=layout,
+                )
+                self._log_timeline(url, "cancelled")
+                return False
+
             if layout == "direct":
                 # Bytes already live at their final offsets.  The completion
                 # gate below reads the destination itself, so no extra
@@ -3419,12 +4953,21 @@ class DownloadController:
                 ok, merge_err = merge_parts(
                     parts, file_path, self.config.buffer_size,
                     expected_size=merge_expected,
+                    should_stop=lambda: self._ctl_cancelled(control),
                 )
                 if not ok:
                     self._save_resume_state(
-                        state_mgr, url, total_size, parts, effective_threads,
+                        state_mgr, url, total_size, _state_parts(), effective_threads,
                         entity_guard, layout=layout,
                     )
+                    if self._ctl_cancelled(control):
+                        self.last_error = "Cancelled"
+                        self._print(
+                            "[yellow]Download cancelled during merge. "
+                            "Parts preserved for resume.[/yellow]"
+                        )
+                        self._log_timeline(url, "cancelled")
+                        return False
                     self.last_error = merge_err
                     self._print(f"[red]{merge_err}. Parts preserved for retry.")
                     self._log_timeline(url, "merge-failed")
@@ -3478,11 +5021,46 @@ class DownloadController:
                     pass
                 if layout == "parts":
                     self._save_resume_state(
-                        state_mgr, url, total_size, parts, effective_threads,
+                        state_mgr, url, total_size, _state_parts(), effective_threads,
                         entity_guard, layout=layout,
                     )
                 else:
                     state_mgr.delete()
+                if trusted_checksum and entity_guard.changed:
+                    # Ranged responses came from conflicting validators and
+                    # the trusted checksum rejected their combination.  Retry
+                    # once as one continuous stream; only the same trusted hash
+                    # can let that retry succeed.
+                    self._print(
+                        "[yellow]Ranged responses conflicted and the checksum "
+                        "did not match - retrying as one continuous stream."
+                        "[/yellow]"
+                    )
+                    self._cleanup_stale_download_artifacts(file_path, None)
+                    ledger.reset(0)
+                    self.last_error = ""
+                    self._report_state.update(
+                        strategy="single-stream", parts=[], segments=[],
+                        validation="", checksum_verified=False,
+                        structural_verified=False,
+                    )
+                    try:
+                        ok = self.single_thread_download(
+                            transfer_url, file_path, ledger, control=control,
+                            meter=self._meter,
+                            verify_checksum=verify_checksum,
+                            expected_hash=expected_hash or "",
+                            expected_size=total_size,
+                        )
+                        self._timeline.mark("done")
+                        self._log_timeline(
+                            url,
+                            "ok (single-stream fallback after checksum conflict)"
+                            if ok else "failed",
+                        )
+                        return ok
+                    finally:
+                        DownloadContext.clear()
                 self._log_timeline(url, "output-invalid")
                 return False
             if verify_checksum and expected_hash:

@@ -97,10 +97,13 @@ SATURATION_COOLDOWN = 20.0
 #: How long to stop probing after backing off from a collapse or a server error.
 BACKOFF_COOLDOWN = 15.0
 
-#: High-latency paths start conservatively: four connections avoid the blind
-#: 8-connection burst that triggers server-side 429 rate limits on real WAN
-#: paths while still keeping several parallel range streams available.
-HIGH_LATENCY_START_CONNECTIONS = 4
+#: High-latency links keep a soft start cap so a user ceiling above eight does
+#: not open a large burst on a distant origin.  Set to 8 (the default ceiling):
+#: the old cap of 4 started only half the allowed connections on every remote
+#: file and forced a slow one-by-one ramp before the user's configured
+#: parallelism was used.  A fragile origin still backs off on server errors and
+#: leaves a learned hint for subsequent downloads.
+HIGH_LATENCY_START_CONNECTIONS = 8
 
 #: Default quiet window after 429/503 when the server sends no Retry-After.
 ERROR_PAUSE_DEFAULT = 5.0
@@ -421,6 +424,9 @@ class SmartOptimizer:
         self._best_rate = 0.0
         self._probing = False
         self._last_error_reduction = -1e9
+        self._last_collapse_reduction = -1e9
+        self._probe_measuring = False
+        self._latency_hint = 0.0
         self._adverse_events = 0
         self._preferred_connections = 0
         self._wave_extra_429_used = False
@@ -563,6 +569,7 @@ class SmartOptimizer:
         except (TypeError, ValueError):
             _latency = 0.0
         self._high_latency_mode = latency_s is not None and _latency >= HIGH_LATENCY_S
+        self._latency_hint = _latency
         self._low_window_streak = 0
         self._tail_fanout = 1
         if latency_s is None:
@@ -585,10 +592,13 @@ class SmartOptimizer:
             if self._preferred_connections > 0:
                 initial = max(1, min(initial, self._preferred_connections))
             if self._high_latency_mode:
-                # Real-WAN safety: start with at most four connections and
-                # earn any increase from measured throughput gains.  Low-
-                # latency loopback links keep their full-ceiling start.
-                initial = max(1, min(initial, HIGH_LATENCY_START_CONNECTIONS))
+                # Remote origins above the default get a bounded start (8) so
+                # the controller does not open an unbounded burst on a high
+                # ceiling; the default ceiling is used in full so a server
+                # that caps each connection is not left half-idle.
+                initial = max(
+                    1, min(initial, HIGH_LATENCY_START_CONNECTIONS)
+                )
         self._initial = initial
         now = self._clock()
         self._start = now
@@ -598,12 +608,14 @@ class SmartOptimizer:
         self._baseline_conns = 0
         self._best_rate = 0.0
         self._probing = False
+        self._probe_measuring = False
         self._retry_marks.clear()
         self._last_retry_backoff = -1e9
         self._blocked_until = 0.0
         self._last_change = 0.0
         self._last_error = -1e9
         self._last_error_reduction = -1e9
+        self._last_collapse_reduction = -1e9
         self._adverse_events = 0
         self._growth_ceiling = max(1, self.ceiling)
         self._server_pause_until = 0.0
@@ -801,16 +813,30 @@ class SmartOptimizer:
             min_interval = self.policy.eval_interval
             if self._high_latency_mode:
                 min_interval *= HIGH_LATENCY_EVAL_FACTOR
-            if now - self._last_eval < min_interval:
-                return
             settle = self.policy.settle
             if self._high_latency_mode:
                 settle *= HIGH_LATENCY_SETTLE_FACTOR
+                # A fresh TCP/TLS connection on a high-latency path needs a
+                # couple of RTTs before it can contribute bytes.  Judging a
+                # growth probe inside that setup time reported a false
+                # saturation and reverted healthy connections (observed on
+                # real WAN: 4->5 reverted after 3s with no data from the new
+                # socket yet).  Allow at least ~2.5x the measured probe
+                # latency (bounded) before the settle clock can expire.
+                if self._latency_hint > 0.0:
+                    settle = max(settle, min(8.0, self._latency_hint * 2.5))
             # A concurrency change needs its full settle window before it can
-            # be judged.  The old path compared the very next 1 s sample even
-            # though SETTLE existed, causing premature probe rejection and
-            # oscillation on noisy links.
-            if self._probing and now - self._last_change < settle:
+            # be judged.  Once settle has elapsed, start a fresh measurement
+            # window so setup cost is excluded from the probe's gain.
+            if self._probing:
+                if now - self._last_change < settle:
+                    return
+                if not self._probe_measuring:
+                    self._probe_measuring = True
+                    self._last_eval = now
+                    self._last_completed = completed
+                    return
+            if now - self._last_eval < min_interval:
                 return
 
             elapsed = now - self._last_eval if self._last_eval else 0.0
@@ -830,6 +856,7 @@ class SmartOptimizer:
 
             if self._probing:
                 self._probing = False
+                self._probe_measuring = False
                 added = cur - self._baseline_conns
                 expected = 0.0
                 if self._baseline_conns > 0 and added > 0:
@@ -856,7 +883,7 @@ class SmartOptimizer:
                     self._blocked_until = now + cooldown
                     self._log(
                         "Smart optimizer: saturated at %d connection(s) "
-                        "(+%.0f%% from %d extra) — holding",
+                        "(%+.0f%% from %d extra) — holding",
                         back,
                         100.0 * gained / self._baseline_rate if self._baseline_rate else 0.0,
                         max(1, added),
@@ -868,7 +895,14 @@ class SmartOptimizer:
                 cur > 1
                 and self._best_rate > 0
                 and rate < self._best_rate * self.policy.collapse_ratio
+                # A full stall (zero or near-zero bytes in the window) is a
+                # transport outage, not evidence that fewer connections help;
+                # cutting concurrency during an outage only slows recovery.
+                and rate >= 1024.0
                 and now - self._last_change > settle * 2
+                # One reduction per cooldown: a brief noisy dip cannot walk
+                # the plan all the way down to one socket.
+                and now - self._last_collapse_reduction >= self.policy.backoff_cooldown
             )
             if collapsed and self._high_latency_mode:
                 self._low_window_streak += 1
@@ -883,6 +917,7 @@ class SmartOptimizer:
                 if new >= 1:
                     gov.set_max_active(new)
                     self._adverse_events += 1
+                    self._last_collapse_reduction = now
                     self._last_change = now
                     self._blocked_until = now + self.policy.backoff_cooldown
                     self._log(
@@ -910,6 +945,7 @@ class SmartOptimizer:
         self._baseline_rate = rate
         self._baseline_conns = cur
         self._probing = True
+        self._probe_measuring = False
         self._log("Smart optimizer: connections %d -> %d (probing)", cur, new)
         self._emit_status(f"{cur}->{new}")
 

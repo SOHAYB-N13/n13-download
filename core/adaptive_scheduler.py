@@ -117,6 +117,22 @@ def plan_segment_layout(
     wanted = max(1, math.ceil(size / max(1, target)))
     wanted = min(wanted, max_by_min, max(1, int(max_segments)))
 
+    # High-latency paths need at least one range per allowed connection.  The
+    # large high-latency target alone (8 MiB for Auto) under-provisions files
+    # below ~64 MiB: a 32 MiB file became four ranges while the user allowed
+    # eight connections, and a 36 MiB file became five ranges.  Once four
+    # connections finished their range, the remaining range(s) ran alone while
+    # the other workers idled.  One range per connection removes that
+    # starvation; the dynamic scheduler splits remaining active ranges later
+    # only when a connection actually becomes free and the tail is worth
+    # splitting, so medium files do not pay for a second wave of requests up
+    # front.
+    if high_latency:
+        ceiling_n = max(1, int(ceiling or 1))
+        floor_ranges = min(ceiling_n, max_by_min, max(1, int(max_segments)))
+        if wanted < floor_ranges:
+            wanted = floor_ranges
+
     # Round up to whole waves of the connection ceiling once the download
     # needs more than one wave.  Every worker then sees the same number of
     # queued tiles in each wave, which reduces the final partial wave's tail.

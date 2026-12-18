@@ -36,6 +36,11 @@ class DownloadContext:
     _parts: List[DownloadPart] = []
     _num_threads: int = 1
     _layout: str = "parts"
+    _etag: str = ""
+    _last_modified: str = ""
+    _final_url: str = ""
+    _entity_guard = None
+    _parts_getter = None
     _cancelled: bool = False
     _paused: bool = False
     _on_interrupt: Optional[Callable[[], None]] = None
@@ -49,6 +54,8 @@ class DownloadContext:
         parts: List[DownloadPart],
         num_threads: int,
         layout: str = "parts",
+        entity_guard=None,
+        final_url: str = "",
     ) -> None:
         with cls._lock:
             pause_requested = cls._paused
@@ -58,6 +65,13 @@ class DownloadContext:
             cls._parts = parts
             cls._num_threads = num_threads
             cls._layout = layout
+            cls._entity_guard = entity_guard
+            cls._parts_getter = None
+            cls._etag = str(getattr(entity_guard, "etag", "") or "")
+            cls._last_modified = str(
+                getattr(entity_guard, "last_modified", "") or ""
+            )
+            cls._final_url = str(final_url or "")
             cls._cancelled = False
             cls._cancel_event.clear()
             cls._paused = pause_requested
@@ -74,18 +88,42 @@ class DownloadContext:
             cls._total_size = 0
             cls._parts = []
             cls._layout = "parts"
+            cls._etag = ""
+            cls._last_modified = ""
+            cls._final_url = ""
+            cls._entity_guard = None
+            cls._parts_getter = None
             cls._cancelled = False
             cls._cancel_event.clear()
             cls._paused = False
             cls._pause_blocker.set()
 
     @classmethod
+    def set_parts_getter(cls, getter: Optional[Callable[[], List[DownloadPart]]]) -> None:
+        """Install a thread-safe parts snapshot source (e.g. PartCoordinator)."""
+        with cls._lock:
+            cls._parts_getter = getter
+
+    @classmethod
     def save_now(cls) -> bool:
         with cls._lock:
             if cls._state_mgr and cls._url and cls._parts:
+                guard = cls._entity_guard
+                etag = str(getattr(guard, "etag", "") or cls._etag)
+                modified = str(
+                    getattr(guard, "last_modified", "") or cls._last_modified
+                )
+                parts = cls._parts
+                getter = cls._parts_getter
+                if getter is not None:
+                    try:
+                        parts = getter()
+                    except Exception:
+                        parts = cls._parts
                 cls._state_mgr.save(
-                    cls._url, cls._total_size, cls._parts, cls._num_threads,
-                    layout=cls._layout,
+                    cls._url, cls._total_size, parts, cls._num_threads,
+                    etag=etag, last_modified=modified,
+                    layout=cls._layout, final_url=cls._final_url,
                 )
                 return True
         return False

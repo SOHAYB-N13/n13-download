@@ -1,5 +1,80 @@
 # N13 Download Manager — Release notes
 
+
+## v1.5.8 - Engine integrity, reliability and performance recovery
+
+This Windows release hardens resumable ranged downloads and recovers the
+connection and watchdog overhead exposed during real-WAN validation. It
+preserves the existing installer channels, user-data locations, UI, browser
+extension and Android app. No Android files were changed.
+
+### Download engine and reliability
+
+- **Standards-aware entity validation:** strong ETags prove representation
+  identity; weak ETags, Last-Modified fallback and missing validators are
+  handled conservatively; final redirect origins are tracked across active
+  responses and persisted resume state. Conflicting entities never silently
+  splice ranges.
+- **Safer resume and state:** strict typed `.dlstate` validation (bounds,
+  contiguous tiling, unique indices, layout consistency), stale partial/state
+  cleanup, single-stream `.tmp` provenance via a persisted single layout
+  sidecar, and sampled overlap verification before any existing bytes are
+  reused.
+- **Range and completion checks:** strict `Content-Range` start/end/total and
+  `Content-Length`/identity-encoding validation, HTTP 416 and short/incorrect
+  range fallback, truncated-body detection, and bounded post-transfer layout
+  checks across up to eight distributed seam/midpoint windows (small plans also
+  include part midpoints).
+- **Trusted-checksum behavior:** MD5, SHA-256 and SHA-512 expected hashes are
+  supported. A caller-supplied trusted checksum allows safe ranged transfer on
+  CDNs with inconsistent per-range metadata while the final hash remains
+  authoritative; checksum/layout conflicts fall back to a fresh single stream.
+  Without a trusted checksum, inconsistent metadata remains a conservative
+  single-stream fallback.
+- **Reliability fixes:** cooperative cancellation during merge/finalization,
+  deterministic cleanup of corrupt or mismatched partial data, stale direct
+  files truncated before fresh plans, accurate retry classification, and
+  stale-state handling on cancellation/shutdown.
+- **Performance recovery without weakening integrity:** all transfer attempts,
+  retries and verification probes share one warm connection pool; exact
+  validated probe responses are returned to the pool; watchdog slow-shed
+  compares against currently receiving peers (preventing link-wide dip abort
+  waves) with cached per-tick snapshots; unusable range plans abort in-flight
+  ranged bodies immediately before the existing fresh single-stream fallback;
+  and the Torch CDN metadata anomaly keeps conservative single-stream fallback
+  by default while caller-supplied trusted checksums allow verified ranged
+  transfer. The eight verification probes and all entity/checksum checks remain.
+- **Validation evidence (not a universal speed claim):** final alternating
+  real-WAN on the pinned NVIDIA 581 MB source measured N13 median 371.562 s vs
+  MDM 374.827 s (unpaired median -0.87%; paired median +1.33% slower), SciPy
+  36.7 MB 25.203 s vs 24.510 s (+2.83%), and Torch with a caller-supplied trusted
+  SHA-256 331.469 s vs MDM 354.192 s (ranged `structural+checksum`, exact;
+  default no-checksum remains conservative single-stream). All completed
+  external outputs matched exact size and official SHA-256; fresh-process
+  cancellation/resume passed. Remaining limits include Python/OpenSSL CPU/RSS
+  above native MDM and small paired WAN samples.
+
+### Validation
+
+- Full Python test suite: **1,713 passed, 1 skipped, 17 warnings, 80 subtests passed** (415.80 s, exit 0).
+- JavaScript frontend/extension suite: **396 passed, 0 failed, 0 skipped**.
+- Local adverse matrix: 24/24 exact SHA-256+SHA-512 runs across high latency,
+  slow connections/ranges, resets, 429, connection limits and transient 500s.
+- Installer acceptance: EXE clean install, GUI launch, installed CLI download with matching SHA-256, uninstall and upgrade from v1.5.7 passed. MSI clean install, repair, GUI launch, installed CLI download with matching SHA-256, mutual-exclusion checks, uninstall and major upgrade from a local unpublished 1.5.7.0 fixture passed. Both preserved sentinel user data. Testing used an isolated temporary Windows test account; the real user profile was untouched.
+- Both installers are unsigned; Windows SmartScreen may show a warning. The
+  EXE remains the default per-user/all-users installer; the MSI is per-user x64
+  only. Both preserve `%LOCALAPPDATA%\N13` user data and are mutually exclusive
+  installation channels.
+
+### Install
+
+- **EXE - `N13-Download-Manager-Setup.exe`, 26,290,601 bytes**
+  - SHA-256: `dd659c366cd9cac5ee4e1a21c2542319db9c3d1747d6f3873756c3b349fbb8e9`
+- **MSI - `N13-Download-Manager-Setup.msi`, 27,050,760 bytes**
+  - SHA-256: `50b365b89345b7b9fe65ed0f9d765c460c82ef317c00e8e5e68aa78d1417bb38`
+- Per-file checksum files and `SHA256SUMS.txt` are attached to the release.
+- Previous release: [v1.5.7](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.7).
+
 ## v1.5.7 — Browser extension installation hotfix
 
 **Browser extension installation is fixed. This hotfix restores the installed
