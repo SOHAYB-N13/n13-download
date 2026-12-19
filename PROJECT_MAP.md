@@ -1,7 +1,7 @@
 # N13 Download Manager — Project Map (Phase 0 Discovery)
 
 **Generated**: 2026-11-18  
-**Version**: 1.5.8
+**Version**: 1.5.9
 **Purpose**: Complete architecture inventory before transformation
 
 ---

@@ -1,5 +1,76 @@
-# N13 Download Manager — Release notes
+## v1.5.9 - MSI automatic-update fix
 
+
+**MSI automatic updates are fixed. Existing v1.5.8 MSI installations must
+install v1.5.9 manually once so they receive the corrected updater.** After
+that one-time manual install, future MSI releases can update automatically
+through Windows Installer. This release changes only the Windows updater,
+release metadata and versioning; Android, the browser extension and UI design
+are unchanged.
+
+### Update system fixes
+
+- **Fixed MSI automatic-update installation failure:** an MSI-installed copy
+  now downloads the official `N13-Download-Manager-Setup.msi` asset and verifies
+  its exact `N13-Download-Manager-Setup.msi.sha256.txt` checksum instead of
+  downloading the mutually exclusive EXE setup. Previously the EXE setup
+  rejected the cross-channel install silently after N13 had already closed.
+- **Correct installer-channel detection:** the updater reads the MSI marker
+  (`HKCU\Software\N13\DownloadManagerInstalled`, `InstallChannel=MSI`) and
+  selects the MSI asset/checksum for MSI installations or the EXE
+  asset/checksum for EXE installations. Exact filename matching prevents
+  EXE/MSI checksum mix-ups, and an MSI installation without an MSI asset fails
+  safely instead of falling back to the EXE.
+- **MSI installation through Windows Installer:** the PowerShell updater waits
+  for N13 to exit, runs
+  `msiexec.exe /i "<package>.msi" /qn /norestart /l*v "<log>" INSTALLFOLDER="<InstallDir>"`,
+  accepts standard success codes, reports cancellation/error codes clearly,
+  verifies the new `N13.exe` version and the preserved `InstallChannel=MSI`
+  marker, then relaunches N13. The existing EXE updater keeps its Inno Setup
+  in-place `/VERYSILENT /DIR=` flow.
+- **Improved update reliability and error logging:** checksum validation and
+  the updater startup acknowledgement happen before N13 shuts down; a
+  permission-denied job-breakaway launch is retried safely; persistent logs
+  are appended to `%LOCALAPPDATA%\N13\logs\update.log`, failures write
+  `update-error.txt`, and the Windows Installer log is preserved as
+  `msi-install-last.log` on failure. User settings, download history, saved
+  links and downloaded files remain untouched in `%LOCALAPPDATA%\N13`.
+- **One-time manual step for existing v1.5.8 MSI users:** the already-shipped
+  v1.5.8 MSI contains the older updater, so it cannot install this fix
+  automatically. Download and run the v1.5.9 MSI once (or uninstall v1.5.8
+  first); your existing N13 user data is preserved.
+
+### Download engine performance and reliability
+
+- Includes the v1.5.8 engine integrity, reliability and performance work:
+  standards-aware entity validation, strict range/completion checks, safer
+  resumable state validation and cleanup, trusted-checksum handling that keeps
+  final hashes authoritative, cancellation/finalization fixes, a shared warm
+  connection pool, peer-aware watchdog slow-shed, and immediate fallback for
+  unusable range plans. These improvements are measured and verified, not a
+  universal speed claim; default no-checksum Torch transfers remain
+  conservatively single-stream.
+
+### Validation
+
+- Full Python test suite: **1,721 passed, 1 skipped, 17 warnings, 80 subtests passed** (556.68 s, exit 0)
+- JavaScript frontend/extension suite: **396 passed, 0 failed, 0 skipped**
+- Updater/packaging/release-blocker regression tests: **55 passed, 1 warning** (`tests/test_updater_unit.py`, `tests/test_windows_packaging.py`, `tests/test_release_blockers.py`); MSI channel selection, EXE channel regression, missing-MSI fail-closed behavior, and updater launch/error paths are covered.
+- Installer acceptance: Fixed-v1.5.8-MS I → v1.5.9 MSI automatic update through the real UI (Check → Download Update → Install Update), manual upgrade from the published v1.5.8 MSI to v1.5.9 MSI, and fixed-v1.5.8-EXE → v1.5.9 EXE automatic update all passed. Clean installs and launches of both v1.5.9 installers passed; old product codes were removed, a single ARP entry remained, N13 relaunched with a healthy `/health` response, and sentinel settings, history, saved links and downloaded files remained intact. Tests used an isolated temporary Windows account; the real user profile was untouched.
+- Both installers are unsigned; Windows SmartScreen may show a warning. The
+  EXE remains the default per-user/all-users installer; the MSI is per-user x64
+  only. Both preserve `%LOCALAPPDATA%\N13` user data and are mutually exclusive
+  installation channels.
+
+### Install
+
+- **EXE - `N13-Download-Manager-Setup.exe`, 26,295,022 bytes**
+  - SHA-256: `27c66b3c11c86ee46a5ae3c27a0096b973585dc613f495c8f28421bca7aaa80f`
+- **MSI - `N13-Download-Manager-Setup.msi`, 27,046,664 bytes**
+  - SHA-256: `3b0dc2f4cd5e056a2d7652de47189441c4d19f32f145766056c0ed73e3dc4f38`
+- Per-file checksum files (`N13-Download-Manager-Setup.exe.sha256.txt` and
+  `N13-Download-Manager-Setup.msi.sha256.txt`) are attached to the release.
+- Previous release: [v1.5.8](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.8).
 
 ## v1.5.8 - Engine integrity, reliability and performance recovery
 

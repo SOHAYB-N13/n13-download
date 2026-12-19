@@ -3,27 +3,32 @@
 The running N13 process NEVER installs anything itself and NEVER modifies the
 installation directory.  The full flow is:
 
-    check latest release
-    -> download N13-Download-Manager-Setup.exe into %TEMP%\\N13-Updater\\<id>\\
-    -> verify SHA-256 against the official release checksum
+    check latest release (EXE + MSI assets/checksums)
+    -> detect the installed channel (HKCU InstallChannel=MSI marker vs EXE)
+    -> download the matching N13-Download-Manager-Setup.msi or .exe into
+       %TEMP%\\N13-Updater\\<version>-<id>\\
+    -> verify SHA-256 against that exact installer's official release checksum
     -> write the independent PowerShell updater (update.ps1) into the staging dir
     -> launch powershell.exe (detached) with every required parameter
     -> N13 performs its normal safe shutdown and exits completely
     -> PowerShell waits for N13 to exit
-    -> PowerShell runs the NEW installer into the EXACT same InstallDir
-       (a normal Inno Setup in-place upgrade, not an uninstall/reinstall)
-    -> PowerShell verifies the new N13.exe exists and its version
-    -> PowerShell launches the NEW installed N13.exe
-    -> PowerShell cleans its temporary files and exits
+    -> PowerShell runs the NEW installer into the EXACT same InstallDir:
+       * MSI: Windows Installer msiexec /i ... /qn /norestart INSTALLFOLDER=...
+       * EXE: Inno Setup in-place upgrade /VERYSILENT /DIR=...
+    -> PowerShell verifies the new N13.exe exists, its version and (for MSI)
+       the preserved InstallChannel=MSI marker
+    -> PowerShell verifies %LOCALAPPDATA%\\N13 still exists and launches N13
+    -> PowerShell cleans temporary files; persistent update logs remain under
+       %LOCALAPPDATA%\\N13\\logs\\update.log
 
 The PowerShell updater (``update.ps1``, embedded in this module) is the ONLY
 component that touches the installer after shutdown.  It is fully independent
 of N13: no Python runtime, no WebView, no UI event loop, no N13 threads, and it
-executes entirely from %TEMP%.
+executes from %TEMP%.
 
 User data under ``%LOCALAPPDATA%\\N13`` is NEVER deleted or recreated by the
-update flow.  Inno Setup writes only installation files; configuration,
-databases, logs, saved links and downloaded files are left untouched.
+update flow.  Only updater logs are appended there; configuration, databases,
+logs, saved links and downloaded files are left untouched.
 """
 
 from __future__ import annotations
@@ -59,6 +64,10 @@ DEFAULT_REPO = "SOHAYB-N13/n13-download"
 GITHUB_API_URL = "https://api.github.com/repos/{repo}/releases/latest"
 INSTALLER_NAME = "N13-Download-Manager-Setup.exe"
 CHECKSUM_NAME = INSTALLER_NAME + ".sha256.txt"
+MSI_INSTALLER_NAME = "N13-Download-Manager-Setup.msi"
+MSI_CHECKSUM_NAME = MSI_INSTALLER_NAME + ".sha256.txt"
+INSTALL_CHANNEL_KEY = r"Software\N13\DownloadManagerInstalled"
+INSTALL_CHANNEL_VALUE = "InstallChannel"
 PS1_NAME = "update.ps1"
 UPDATER_START_MARKER = "update.started"
 POWERSHELL = "powershell.exe"
@@ -137,6 +146,17 @@ class UpdateError:
 # --------------------------------------------------------------------------- #
 
 @dataclass
+class InstallerAsset:
+    """A release installer asset selected for one installation channel."""
+
+    channel: str
+    filename: str
+    url: str
+    size: int = 0
+    checksum_url: str = ""
+
+
+@dataclass
 class ReleaseInfo:
     """The relevant parts of a GitHub release."""
 
@@ -149,6 +169,34 @@ class ReleaseInfo:
     installer_url: str = ""
     installer_size: int = 0
     checksum_url: str = ""
+    installer_name: str = ""
+    msi_installer_url: str = ""
+    msi_installer_size: int = 0
+    msi_checksum_url: str = ""
+    msi_installer_name: str = ""
+
+    def installer_for_channel(self, channel: str) -> Optional[InstallerAsset]:
+        """Return the installer asset matching ``exe`` or ``msi``."""
+        kind = (channel or "exe").strip().lower()
+        if kind == "msi":
+            if not self.msi_installer_url:
+                return None
+            return InstallerAsset(
+                channel="msi",
+                filename=self.msi_installer_name or MSI_INSTALLER_NAME,
+                url=self.msi_installer_url,
+                size=self.msi_installer_size,
+                checksum_url=self.msi_checksum_url,
+            )
+        if not self.installer_url:
+            return None
+        return InstallerAsset(
+            channel="exe",
+            filename=self.installer_name or INSTALLER_NAME,
+            url=self.installer_url,
+            size=self.installer_size,
+            checksum_url=self.checksum_url,
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -161,6 +209,9 @@ class ReleaseInfo:
             "installer_url": self.installer_url,
             "installer_size": self.installer_size,
             "has_checksum": bool(self.checksum_url),
+            "msi_installer_url": self.msi_installer_url,
+            "msi_installer_size": self.msi_installer_size,
+            "has_msi_checksum": bool(self.msi_checksum_url),
         }
 
 
@@ -193,29 +244,42 @@ def _api_url(repo: str) -> str:
     return GITHUB_API_URL.format(repo=repo)
 
 
-def _pick_installer_asset(assets: Dict[str, str]) -> str:
-    """Locate the installer download URL among release assets, dynamically."""
-    if INSTALLER_NAME in assets:
-        return assets[INSTALLER_NAME]
-    exes = [name for name in assets if name.lower().endswith(".exe")]
-    setup_like = [n for n in exes if "setup" in n.lower() or "installer" in n.lower()]
+def _pick_setup_asset(assets: Dict[str, str], preferred_name: str, suffix: str) -> str:
+    """Locate the preferred installer asset name, with conservative fallbacks."""
+    if preferred_name in assets:
+        return preferred_name
+    candidates = [name for name in assets if name.lower().endswith(suffix)]
+    setup_like = [n for n in candidates if "setup" in n.lower() or "installer" in n.lower()]
     if len(setup_like) == 1:
-        return assets[setup_like[0]]
-    if len(exes) == 1:
-        return assets[exes[0]]
+        return setup_like[0]
+    if len(candidates) == 1:
+        return candidates[0]
     return ""
 
 
+def _pick_installer_asset(assets: Dict[str, str]) -> str:
+    """Locate the EXE installer download URL among release assets."""
+    name = _pick_setup_asset(assets, INSTALLER_NAME, ".exe")
+    return assets.get(name, "") if name else ""
+
+
 def _pick_checksum_asset(assets: Dict[str, str], installer_name: str) -> str:
-    """Locate the SHA-256 checksum asset for the installer, if published."""
-    if CHECKSUM_NAME in assets:
-        return assets[CHECKSUM_NAME]
-    base = installer_name.rsplit(".", 1)[0].lower()
+    """Locate the SHA-256 checksum asset for *installer_name*, if published.
+
+    The checksum must belong to the exact installer filename: the EXE and MSI
+    assets share a stem, so a substring match would pick the wrong digest.
+    """
+    if not installer_name:
+        return ""
+    lowered = installer_name.lower()
+    preferred = (installer_name + ".sha256.txt", installer_name + ".sha256")
+    for candidate in preferred:
+        if candidate in assets:
+            return assets[candidate]
     for name, url in assets.items():
         low = name.lower()
-        if low.endswith(".sha256.txt") or low.endswith(".sha256"):
-            if base in low:
-                return url
+        if low.endswith((".sha256.txt", ".sha256")) and low.startswith(lowered):
+            return url
     return ""
 
 
@@ -269,14 +333,15 @@ def fetch_latest_release(repo: str) -> Tuple[Optional[ReleaseInfo], Optional[str
         if isinstance(a, dict)
     }
 
-    installer_url = _pick_installer_asset(assets)
-    if not installer_url:
+    exe_name = _pick_setup_asset(assets, INSTALLER_NAME, ".exe")
+    msi_name = _pick_setup_asset(assets, MSI_INSTALLER_NAME, ".msi")
+    if not exe_name and not msi_name:
         log.warning("UPDATE: release %s has no installer asset", tag)
         return None, UpdateError.NO_INSTALLER
-    installer_name = INSTALLER_NAME if INSTALLER_NAME in assets else next(
-        (n for n, u in assets.items() if u == installer_url), INSTALLER_NAME
-    )
-    checksum_url = _pick_checksum_asset(assets, installer_name)
+    installer_url = assets.get(exe_name, "") if exe_name else ""
+    checksum_url = _pick_checksum_asset(assets, exe_name) if exe_name else ""
+    msi_installer_url = assets.get(msi_name, "") if msi_name else ""
+    msi_checksum_url = _pick_checksum_asset(assets, msi_name) if msi_name else ""
 
     info = ReleaseInfo(
         version=version,
@@ -286,12 +351,20 @@ def fetch_latest_release(repo: str) -> Tuple[Optional[ReleaseInfo], Optional[str
         published_at=str(data.get("published_at") or ""),
         html_url=str(data.get("html_url") or ""),
         installer_url=installer_url,
-        installer_size=sizes.get(installer_name, 0),
+        installer_size=sizes.get(exe_name, 0) if exe_name else 0,
         checksum_url=checksum_url,
+        installer_name=exe_name,
+        msi_installer_url=msi_installer_url,
+        msi_installer_size=sizes.get(msi_name, 0) if msi_name else 0,
+        msi_checksum_url=msi_checksum_url,
+        msi_installer_name=msi_name,
     )
     log.info(
-        "UPDATE: latest release=%s current=%s checksum_asset=%s",
-        version, VERSION, "yes" if checksum_url else "no",
+        "UPDATE: latest release=%s current=%s exe_asset=%s msi_asset=%s checksum_asset=%s",
+        version, VERSION,
+        "yes" if installer_url else "no",
+        "yes" if msi_installer_url else "no",
+        "yes" if (checksum_url or msi_checksum_url) else "no",
     )
     return info, None
 
@@ -436,6 +509,37 @@ def install_dir() -> Optional[Path]:
     return None
 
 
+def _read_install_channel_marker() -> str:
+    """Read ``InstallChannel`` from HKCU; empty when unavailable."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import winreg
+
+        access = winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INSTALL_CHANNEL_KEY, 0, access) as key:
+            value, _ = winreg.QueryValueEx(key, INSTALL_CHANNEL_VALUE)
+        return str(value or "").strip()
+    except OSError:
+        return ""
+    except Exception as exc:
+        log.debug("UPDATE: could not read install channel marker: %s", exc)
+        return ""
+
+
+def detect_install_channel() -> str:
+    """Return ``msi`` for an MSI-owned install, otherwise ``exe``.
+
+    The MSI package writes ``InstallChannel=MSI`` under
+    ``HKCU\\Software\\N13\\DownloadManagerInstalled``.  The EXE channel does
+    not write that marker, so it remains the default for source checkouts and
+    Inno Setup installations.
+    """
+    if str(_read_install_channel_marker() or "").strip().lower() == "msi":
+        return "msi"
+    return "exe"
+
+
 # --------------------------------------------------------------------------- #
 # The independent PowerShell updater (the ONLY post-shutdown updater)
 # --------------------------------------------------------------------------- #
@@ -446,16 +550,18 @@ POWERSHELL_UPDATER = r"""# N13 deterministic Windows updater.
 # no UI event loop, no N13 threads.  Executes entirely from %TEMP% so the
 # installer can replace files in the installation directory.
 #
-# Flow: wait for N13 exit -> verify installer checksum -> run the NEW installer
-# into the SAME directory (a normal Inno Setup in-place upgrade) -> verify the
-# new N13.exe version -> relaunch -> clean up.
+# Flow: verify installer checksum + acknowledge -> wait for N13 exit -> run the
+# NEW installer into the SAME directory (Inno Setup /DIR for EXE, msiexec /i
+# INSTALLFOLDER= for MSI) -> verify the new N13.exe version -> relaunch -> clean up.
 #
 # User data under %LOCALAPPDATA%\N13 is NEVER deleted or recreated.  This script
 # deliberately contains no removal of that directory: upgrades must preserve
-# configuration, databases, logs, saved links and downloads.
+# configuration, databases, logs, saved links and downloads.  Only updater
+# logs (logs\update.log and an optional msi-install-last.log) are appended there.
 #
-# Every stage is logged to update.log next to this script.  Any failure aborts
-# immediately with a stage name and exit code; nothing is ever faked.
+# Every stage is logged to update.log next to this script and, when the user
+# data directory exists, to %LOCALAPPDATA%\N13\logs\update.log.  Any failure
+# aborts immediately with a stage name and exit code; nothing is ever faked.
 [CmdletBinding()]
 param(
     [int]$N13Pid = 0,
@@ -463,25 +569,50 @@ param(
     [string]$InstallDir = "",
     [string]$Installer = "",
     [string]$ExpectedVersion = "",
-    [string]$ExpectedSha256 = ""
+    [string]$ExpectedSha256 = "",
+    [string]$InstallerType = "EXE"
 )
 
 $ErrorActionPreference = "Stop"
 $WorkDir = $PSScriptRoot
+# Do not keep the process CWD inside WorkDir: the updater removes WorkDir after
+# a successful install, and Windows refuses to delete a process's current dir.
+try { Set-Location -LiteralPath ([System.IO.Path]::GetTempPath()) } catch {}
 $LogFile = Join-Path $WorkDir "update.log"
 $AppExe = "N13.exe"
 $LocalAppData = [Environment]::GetFolderPath("LocalApplicationData")
 $UserDataDir = Join-Path $LocalAppData "N13"
 $N13ExitTimeout = 300
 $InstallTimeout = 900
+$PersistentLogDir = $null
+$PersistentLogFile = $null
 
 function Write-Log([string]$Msg) {
     $line = "{0} [{1}] {2}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $env:COMPUTERNAME, $Msg
     try { Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8 } catch {}
+    if ($script:PersistentLogFile) {
+        try { Add-Content -LiteralPath $script:PersistentLogFile -Value $line -Encoding UTF8 } catch {}
+    }
+}
+
+function Publish-MsiLog([string]$Path) {
+    if (-not $script:PersistentLogDir) { return }
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    try {
+        Copy-Item -LiteralPath $Path -Destination (Join-Path $script:PersistentLogDir "msi-install-last.log") -Force -ErrorAction Stop
+    } catch {
+        Write-Log "MSI_LOG warning: could not copy Windows Installer log: $($_.Exception.Message)"
+    }
 }
 
 function Exit-Fail([int]$Code, [string]$Stage, [string]$Msg) {
     Write-Log "[$Stage] FAILED: $Msg (code=$Code)"
+    if ($script:PersistentLogDir) {
+        try {
+            $summary = "{0} stage={1} code={2} message={3}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Stage, $Code, $Msg
+            Set-Content -LiteralPath (Join-Path $script:PersistentLogDir "update-error.txt") -Value $summary -Encoding UTF8
+        } catch {}
+    }
     exit $Code
 }
 
@@ -569,13 +700,33 @@ if (-not (Test-Path -LiteralPath $InstallDir)) { Exit-Fail 11 "PREPARE" "Install
 $AppExePath = Join-Path $InstallDir $AppExe
 if (-not (Test-Path -LiteralPath $AppExePath)) { Exit-Fail 12 "PREPARE" "Installed application not found: $AppExePath" }
 if (-not (Test-Path -LiteralPath $Installer)) { Exit-Fail 13 "VERIFY" "Installer not found: $Installer" }
+$InstallerKind = ($InstallerType -replace '\s', '').ToUpperInvariant()
+if (-not $InstallerKind) { $InstallerKind = "EXE" }
+if (($InstallerKind -ne "EXE") -and ($InstallerKind -ne "MSI")) {
+    Exit-Fail 16 "PREPARE" "Unsupported installer type: $InstallerType"
+}
+$InstallerExt = [System.IO.Path]::GetExtension($Installer).ToLowerInvariant()
+if (($InstallerKind -eq "MSI") -and ($InstallerExt -ne ".msi")) {
+    Exit-Fail 17 "PREPARE" "MSI update requires an .msi package, got: $Installer"
+}
+if (($InstallerKind -eq "EXE") -and ($InstallerExt -ne ".exe")) {
+    Exit-Fail 17 "PREPARE" "EXE update requires an .exe installer, got: $Installer"
+}
 $UserDataExistedBefore = Test-Path -LiteralPath $UserDataDir
-
-# --- startup marker so N13 knows the updater is alive and will take over ----
-try { Set-Content -LiteralPath (Join-Path $WorkDir "update.started") -Value "ok" -Encoding ASCII } catch {}
+if ($UserDataExistedBefore) {
+    try {
+        $PersistentLogDir = Join-Path $UserDataDir "logs"
+        New-Item -ItemType Directory -Path $PersistentLogDir -Force -ErrorAction Stop | Out-Null
+        $PersistentLogFile = Join-Path $PersistentLogDir "update.log"
+    } catch {
+        $PersistentLogDir = $null
+        $PersistentLogFile = $null
+    }
+}
 
 Write-Log "UPDATER_START workdir=$WorkDir"
 Write-Log "UPDATER_START pid=$N13Pid"
+Write-Log "UPDATER_START installerType=$InstallerKind"
 Write-Log "UPDATER_START exe=$ExePath"
 Write-Log "UPDATER_START installDir=$InstallDir"
 Write-Log "UPDATER_START installer=$Installer"
@@ -593,6 +744,13 @@ if ($ExpectedSha256) {
     Exit-Fail 15 "VERIFY" "No checksum metadata available for this release"
 }
 
+# --- acknowledge ONLY after validation so N13 stays open on pre-flight errors
+try {
+    Set-Content -LiteralPath (Join-Path $WorkDir "update.started") -Value "ok" -Encoding ASCII -ErrorAction Stop
+} catch {
+    Exit-Fail 18 "PREPARE" "Could not create startup marker: $($_.Exception.Message)"
+}
+
 # --- wait for N13 to exit --------------------------------------------------
 Write-Log "N13_EXIT waiting for pid=$N13Pid (timeout ${N13ExitTimeout}s)"
 if (-not (Wait-ForProcessExit $N13Pid $N13ExitTimeout)) {
@@ -605,38 +763,88 @@ if (-not (Wait-ForFileUnlocked $AppExePath 120)) {
 }
 
 # --- run the NEW installer into the SAME installation directory -------------
-# This is a normal Inno Setup in-place upgrade.  It replaces application files
-# and leaves every file under %LOCALAPPDATA%\N13 untouched.  Running the
-# installer over the existing installation (instead of uninstalling first) also
-# means an interrupted update can simply be retried, and the user's data is
-# never put at risk by a "clean" uninstall step.
-Write-Log "INSTALL launching $Installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /DIR=`"$InstallDir`""
+# Both channels update in place and leave %LOCALAPPDATA%\N13 untouched.
+# EXE: normal Inno Setup upgrade with /DIR.
+# MSI: Windows Installer /i with the same INSTALLFOLDER (no EXE cross-channel
+#      launch, which the EXE setup rejects when the MSI marker is present).
 $iproc = $null
-try {
-    $iproc = Start-Process -FilePath $Installer -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/DIR=`"$InstallDir`"") -Wait -PassThru
-} catch {
-    Exit-Fail 40 "INSTALL" "Could not start installer: $($_.Exception.Message)"
-}
-Write-Log "INSTALL installer exit code $($iproc.ExitCode)"
-if ($iproc.ExitCode -ne 0) {
-    Exit-Fail 41 "INSTALL" "Installer failed with exit code $($iproc.ExitCode)"
+$exitCode = 1
+$MsiLogPath = Join-Path $WorkDir "msi-install.log"
+if ($InstallerKind -eq "MSI") {
+    Write-Log "INSTALL launching msiexec.exe /i `"$Installer`" /qn /norestart INSTALLFOLDER=`"$InstallDir`" /l*v `"$MsiLogPath`""
+    try {
+        $iproc = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/i", "`"$Installer`"", "/qn", "/norestart", "/l*v", "`"$MsiLogPath`"", "INSTALLFOLDER=`"$InstallDir`"") -Wait -PassThru
+    } catch {
+        Exit-Fail 40 "INSTALL" "Could not start Windows Installer (msiexec.exe): $($_.Exception.Message)"
+    }
+    $exitCode = [int]$iproc.ExitCode
+    Write-Log "INSTALL msiexec exit code $exitCode"
+    if (($exitCode -eq 1602) -or ($exitCode -eq 1223)) {
+        Publish-MsiLog $MsiLogPath
+        Exit-Fail 46 "INSTALL_CANCELLED" "Windows Installer was cancelled (exit code $exitCode)"
+    }
+    if (($exitCode -ne 0) -and ($exitCode -ne 3010) -and ($exitCode -ne 1641)) {
+        Publish-MsiLog $MsiLogPath
+        $meaning = switch ($exitCode) {
+            1603 { "fatal error during installation; see MSI log $MsiLogPath" }
+            1618 { "another installation is already in progress" }
+            1619 { "the MSI package could not be opened" }
+            1620 { "the MSI package could not be opened" }
+            1625 { "installation blocked by system policy" }
+            1638 { "another version of this product is already installed" }
+            default { "Windows Installer failed; see MSI log $MsiLogPath" }
+        }
+        Exit-Fail 41 "INSTALL" "Windows Installer failed with exit code $exitCode ($meaning)"
+    }
+    if (($exitCode -eq 3010) -or ($exitCode -eq 1641)) {
+        Write-Log "INSTALL warning: Windows Installer requested a reboot (exit code $exitCode)"
+    }
+    Write-Log "INSTALL msiexec exit code $exitCode accepted"
+} else {
+    Write-Log "INSTALL launching $Installer /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /DIR=`"$InstallDir`""
+    try {
+        $iproc = Start-Process -FilePath $Installer -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/DIR=`"$InstallDir`"") -Wait -PassThru
+    } catch {
+        Exit-Fail 40 "INSTALL" "Could not start installer: $($_.Exception.Message)"
+    }
+    $exitCode = [int]$iproc.ExitCode
+    Write-Log "INSTALL installer exit code $exitCode"
+    if ($exitCode -ne 0) {
+        Exit-Fail 41 "INSTALL" "Installer failed with exit code $exitCode"
+    }
 }
 
 # --- verify the new installation --------------------------------------------
 if (-not (Test-Path -LiteralPath $AppExePath)) {
+    if ($InstallerKind -eq "MSI") { Publish-MsiLog $MsiLogPath }
     Exit-Fail 42 "INSTALL_VERIFY" "N13.exe not found after install: $AppExePath"
 }
 $installed = Get-ProductVersion $AppExePath
 Write-Log "INSTALL_VERIFY installedVersion=$installed expected=$ExpectedVersion"
 if ($ExpectedVersion -and (Compare-VersionLt $installed $ExpectedVersion)) {
+    if ($InstallerKind -eq "MSI") { Publish-MsiLog $MsiLogPath }
     Exit-Fail 43 "INSTALL_VERIFY" "Installed version $installed is older than expected $ExpectedVersion"
+}
+if ($InstallerKind -eq "MSI") {
+    $installedChannel = ""
+    $installedMarkerVersion = ""
+    try {
+        $marker = Get-ItemProperty -LiteralPath 'HKCU:\Software\N13\DownloadManagerInstalled' -ErrorAction Stop
+        $installedChannel = [string]$marker.InstallChannel
+        $installedMarkerVersion = [string]$marker.Version
+    } catch {}
+    Write-Log "INSTALL_VERIFY msiChannel=$installedChannel markerVersion=$installedMarkerVersion"
+    if ($installedChannel -ne "MSI") {
+        Publish-MsiLog $MsiLogPath
+        Exit-Fail 45 "INSTALL_VERIFY" "MSI channel marker was not preserved after install (got '$installedChannel')"
+    }
 }
 Write-Log "INSTALL_VERIFY ok (version $installed >= $ExpectedVersion)"
 
 # --- verify user data was not removed ---------------------------------------
 # An update must never erase configuration, databases, logs, saved links or
 # downloads.  If the data directory existed before the update it must still
-# exist afterwards; nothing in this script creates or deletes it.
+# exist afterwards; nothing in this script removes it.
 if ($UserDataExistedBefore -and -not (Test-Path -LiteralPath $UserDataDir)) {
     Exit-Fail 44 "USER_DATA_PRESERVE" "User data directory disappeared during update: $UserDataDir"
 }
@@ -658,14 +866,16 @@ if ($started) {
 }
 
 # --- clean temporary update files (best effort) ------------------------------
+if ($PersistentLogDir) {
+    try { Remove-Item -LiteralPath (Join-Path $PersistentLogDir "update-error.txt") -Force -ErrorAction SilentlyContinue } catch {}
+}
+Write-Log "COMPLETE update to $ExpectedVersion succeeded"
+Write-Log "CLEANUP removing $WorkDir"
 try {
     Remove-Item -LiteralPath $WorkDir -Recurse -Force -ErrorAction Stop
-    Write-Log "CLEANUP removed $WorkDir"
 } catch {
     Write-Log "CLEANUP warning: could not remove $WorkDir : $($_.Exception.Message)"
 }
-
-Write-Log "COMPLETE update to $ExpectedVersion succeeded"
 exit 0
 """
 
@@ -675,10 +885,11 @@ exit 0
 # CREATE_NO_WINDOW + CREATE_NEW_PROCESS_GROUP are sufficient: the updater is a
 # separate process with no console and its own process group, so it survives
 # N13's exit and is not tied to N13's console/job.
+_BREAKAWAY_FROM_JOB = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
 _CREATE_FLAGS = (
     getattr(subprocess, "CREATE_NO_WINDOW", 0)
     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+    | _BREAKAWAY_FROM_JOB
 )
 
 
@@ -689,6 +900,7 @@ def launch_powershell_updater(
     expected_version: str,
     app_install_dir: Optional[Path] = None,
     pid: Optional[int] = None,
+    channel: Optional[str] = None,
 ) -> Tuple[bool, Optional[str]]:
     """Write and launch the independent PowerShell updater; wait for its ack.
 
@@ -709,6 +921,10 @@ def launch_powershell_updater(
             log.error("UPDATE: installed executable not found: %s", exe_path)
             return False, UpdateError.UPDATER_FAILED
 
+        installer_channel = (channel or "").strip().lower()
+        if installer_channel not in ("exe", "msi"):
+            installer_channel = "msi" if installer_path.suffix.lower() == ".msi" else "exe"
+
         # The updater executes entirely from TEMP — never from InstallDir.
         script = staging / PS1_NAME
         script.write_text(POWERSHELL_UPDATER, encoding="utf-8")
@@ -728,18 +944,40 @@ def launch_powershell_updater(
             "-Installer", str(installer_path),
             "-ExpectedVersion", expected_version,
             "-ExpectedSha256", expected_checksum or "",
+            "-InstallerType", installer_channel.upper(),
         ]
         log.info(
-            "UPDATE: launching PowerShell updater pid_target=%s install_dir=%s setup=%s",
-            pid or os.getpid(), target_dir, installer_path,
+            "UPDATE: launching PowerShell updater pid_target=%s install_dir=%s installer_type=%s installer=%s",
+            pid or os.getpid(), target_dir, installer_channel.upper(), installer_path,
         )
-        proc = subprocess.Popen(
-            args,
-            close_fds=True,
-            creationflags=_CREATE_FLAGS,
-            cwd=str(staging),
+        popen_kwargs = {"close_fds": True, "cwd": str(staging)}
+        try:
+            proc = subprocess.Popen(
+                args,
+                creationflags=_CREATE_FLAGS,
+                **popen_kwargs,
+            )
+        except OSError as exc:
+            winerror = getattr(exc, "winerror", None)
+            if not (_CREATE_FLAGS & _BREAKAWAY_FROM_JOB) or not (
+                isinstance(exc, PermissionError) or winerror == 5
+            ):
+                raise
+            fallback_flags = _CREATE_FLAGS & ~_BREAKAWAY_FROM_JOB
+            log.warning(
+                "UPDATE: CREATE_BREAKAWAY_FROM_JOB was denied (WinError %s); "
+                "retrying updater launch without job breakaway",
+                winerror if winerror is not None else exc,
+            )
+            proc = subprocess.Popen(
+                args,
+                creationflags=fallback_flags,
+                **popen_kwargs,
+            )
+        log.info(
+            "UPDATE: PowerShell updater started pid=%s installer_type=%s",
+            proc.pid, installer_channel.upper(),
         )
-        log.info("UPDATE: PowerShell updater started pid=%s", proc.pid)
 
         # The updater must confirm it is alive BEFORE N13 shuts down.
         deadline = time.monotonic() + UPDATER_START_TIMEOUT
@@ -786,6 +1024,7 @@ class UpdateController:
         }
         self._staging: Optional[Path] = None
         self._installer_path: Optional[Path] = None
+        self._installer_channel: Optional[str] = None
         self._expected_checksum: Optional[str] = None
         self._cancel = threading.Event()
         self._workers: list[threading.Thread] = []
@@ -848,6 +1087,7 @@ class UpdateController:
             "error": dict(self._error) if self._error else None,
             "progress": dict(self._progress),
             "download_path": str(self._installer_path) if self._installer_path else None,
+            "installer_channel": self._installer_channel,
         }
 
     def get_state(self) -> Dict[str, Any]:
@@ -905,13 +1145,33 @@ class UpdateController:
             self._cancel.set()
 
     def _do_download(self, release: ReleaseInfo) -> None:
+        with self._lock:
+            self._staging = None
+            self._installer_path = None
+            self._installer_channel = None
+            self._expected_checksum = None
+
+        channel = detect_install_channel()
+        asset = release.installer_for_channel(channel)
+        if asset is None:
+            if channel == "msi":
+                message = "The update release does not include an MSI installer for this MSI installation."
+            else:
+                message = "The update release does not include an EXE installer for this EXE installation."
+            log.error("UPDATE: release %s has no %s installer asset (install channel=%s)",
+                      release.tag, channel.upper(), channel)
+            self._fail(UpdateError.NO_INSTALLER, message)
+            return
+
         staging = create_staging_dir(release.version)
-        dest = staging / INSTALLER_NAME
+        dest = staging / asset.filename
         with self._lock:
             self._staging = staging
-            self._installer_path = None
-            self._expected_checksum = None
-        log.info("UPDATE: download started: %s -> %s", release.installer_url, dest)
+            self._installer_channel = asset.channel
+        log.info(
+            "UPDATE: download started (%s channel): %s -> %s",
+            asset.channel, asset.url, dest,
+        )
 
         def on_progress(written: int, total: int, speed: float, eta: float) -> None:
             pct = int(written * 100 / total) if total else 0
@@ -924,7 +1184,7 @@ class UpdateController:
             })
 
         try:
-            download_file(release.installer_url, dest, on_progress, self._cancel)
+            download_file(asset.url, dest, on_progress, self._cancel)
         except DownloadCancelled:
             log.info("UPDATE: download cancelled; removing partial file")
             _safe_unlink(dest)
@@ -939,11 +1199,15 @@ class UpdateController:
             return
         log.info("UPDATE: download complete (%d bytes)", dest.stat().st_size)
 
-        # Verification phase — mandatory, never skipped.
+        # Verification phase — mandatory, never skipped.  The checksum is
+        # selected for the exact installer filename (EXE vs MSI).
         self._transition(UpdateState.VERIFYING)
-        expected = fetch_checksum(release.checksum_url) if release.checksum_url else None
+        expected = fetch_checksum(asset.checksum_url) if asset.checksum_url else None
         if not expected:
-            log.error("UPDATE: release %s publishes no checksum — refusing to continue", release.tag)
+            log.error(
+                "UPDATE: release %s publishes no %s checksum — refusing to continue",
+                release.tag, asset.channel.upper(),
+            )
             _safe_unlink(dest)
             self._cleanup_staging()
             self._fail(UpdateError.NO_CHECKSUM, _error_message(UpdateError.NO_CHECKSUM))
@@ -957,7 +1221,7 @@ class UpdateController:
         with self._lock:
             self._installer_path = dest
             self._expected_checksum = expected
-        log.info("UPDATE: installer verified; ready to install")
+        log.info("UPDATE: %s installer verified; ready to install", asset.channel.upper())
         self._transition(UpdateState.READY_TO_INSTALL, progress={"percent": 100})
 
     # -- install handoff ----------------------------------------------------- #
@@ -976,6 +1240,9 @@ class UpdateController:
             installer = self._installer_path
             checksum = self._expected_checksum or ""
             version = self._release.version if self._release else ""
+            channel = self._installer_channel or (
+                "msi" if installer.suffix.lower() == ".msi" else "exe"
+            )
         if not self._transition(UpdateState.INSTALLING):
             return False, UpdateError.NOT_READY
         ok, err = launch_powershell_updater(
@@ -983,6 +1250,7 @@ class UpdateController:
             installer_path=installer,
             expected_checksum=checksum,
             expected_version=version,
+            channel=channel,
         )
         if not ok:
             self._fail(err or UpdateError.UPDATER_FAILED, _error_message(err or UpdateError.UPDATER_FAILED))

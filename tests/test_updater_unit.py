@@ -40,10 +40,12 @@ from core.updater import (  # noqa: E402
 # --------------------------------------------------------------------------- #
 
 FAKE_INSTALLER = b"N13-fake-installer-for-tests\x00\x01\x02" * 4096
+FAKE_MSI_INSTALLER = b"N13-fake-msi-package-for-tests\x00\x03\x04\x05" * 3072
 
 
 def _release_json(version: str, port: int, with_checksum: bool = True,
-                  installer_name: str = updater.INSTALLER_NAME) -> dict:
+                  installer_name: str = updater.INSTALLER_NAME,
+                  with_msi: bool = False) -> dict:
     assets = [{
         "name": installer_name,
         "size": len(FAKE_INSTALLER),
@@ -55,6 +57,19 @@ def _release_json(version: str, port: int, with_checksum: bool = True,
             "size": 98,
             "browser_download_url": f"http://127.0.0.1:{port}/{installer_name}.sha256.txt",
         })
+    if with_msi:
+        msi_name = updater.MSI_INSTALLER_NAME
+        assets.append({
+            "name": msi_name,
+            "size": len(FAKE_MSI_INSTALLER),
+            "browser_download_url": f"http://127.0.0.1:{port}/{msi_name}",
+        })
+        if with_checksum:
+            assets.append({
+                "name": msi_name + ".sha256.txt",
+                "size": 98,
+                "browser_download_url": f"http://127.0.0.1:{port}/{msi_name}.sha256.txt",
+            })
     return {
         "tag_name": f"v{version}",
         "name": f"N13 Download Manager v{version}",
@@ -74,11 +89,15 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 @pytest.fixture()
 def file_server(tmp_path):
-    """Serve a fake installer + checksum over a loopback HTTP server."""
+    """Serve fake EXE + MSI installers and checksums over a loopback server."""
     (tmp_path / updater.INSTALLER_NAME).write_bytes(FAKE_INSTALLER)
     digest = hashlib.sha256(FAKE_INSTALLER).hexdigest()
     (tmp_path / (updater.INSTALLER_NAME + ".sha256.txt")).write_text(
         f"{digest}  {updater.INSTALLER_NAME}\n", encoding="ascii")
+    (tmp_path / updater.MSI_INSTALLER_NAME).write_bytes(FAKE_MSI_INSTALLER)
+    msi_digest = hashlib.sha256(FAKE_MSI_INSTALLER).hexdigest()
+    (tmp_path / (updater.MSI_INSTALLER_NAME + ".sha256.txt")).write_text(
+        f"{msi_digest}  {updater.MSI_INSTALLER_NAME}\n", encoding="ascii")
     handler = functools.partial(_QuietHandler, directory=str(tmp_path))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -150,6 +169,44 @@ def test_fetch_latest_release_update_available(file_server, monkeypatch, tmp_pat
     assert is_newer(info.version, VERSION)
 
 
+def test_fetch_latest_release_includes_exe_and_msi_with_exact_checksums(
+        file_server, monkeypatch, tmp_path):
+    server, _, _ = file_server
+    release = _release_json("9.9.9", server.server_port, with_msi=True)
+    fixture = tmp_path / "latest.json"
+    fixture.write_text(json.dumps(release), encoding="utf-8")
+    monkeypatch.setenv("N13_UPDATE_API_URL", fixture.as_uri())
+
+    info, err = fetch_latest_release("owner/repo")
+    assert err is None and info is not None
+    assert info.installer_name == updater.INSTALLER_NAME
+    assert info.checksum_url.endswith(updater.INSTALLER_NAME + ".sha256.txt")
+    assert info.msi_installer_name == updater.MSI_INSTALLER_NAME
+    assert info.msi_installer_url.endswith(updater.MSI_INSTALLER_NAME)
+    assert info.msi_checksum_url.endswith(updater.MSI_INSTALLER_NAME + ".sha256.txt")
+    assert info.msi_checksum_url != info.checksum_url
+
+    exe_asset = info.installer_for_channel("exe")
+    msi_asset = info.installer_for_channel("msi")
+    assert exe_asset is not None and exe_asset.filename.endswith(".exe")
+    assert msi_asset is not None and msi_asset.filename.endswith(".msi")
+    assert msi_asset.url.endswith(updater.MSI_INSTALLER_NAME)
+    assert msi_asset.checksum_url.endswith(updater.MSI_INSTALLER_NAME + ".sha256.txt")
+
+
+def test_detect_install_channel_reads_msi_marker(monkeypatch):
+    monkeypatch.setattr(updater, "_read_install_channel_marker", lambda: "MSI")
+    assert updater.detect_install_channel() == "msi"
+    monkeypatch.setattr(updater, "_read_install_channel_marker", lambda: "msi")
+    assert updater.detect_install_channel() == "msi"
+    monkeypatch.setattr(updater, "_read_install_channel_marker", lambda: "EXE")
+    assert updater.detect_install_channel() == "exe"
+    monkeypatch.setattr(updater, "_read_install_channel_marker", lambda: "")
+    assert updater.detect_install_channel() == "exe"
+    monkeypatch.setattr(updater, "_read_install_channel_marker", lambda: None)
+    assert updater.detect_install_channel() == "exe"
+
+
 def test_fetch_latest_release_no_update(file_server, monkeypatch, tmp_path):
     server, _, _ = file_server
     fixture = tmp_path / "latest.json"
@@ -184,10 +241,15 @@ def test_fetch_latest_release_network_failure(monkeypatch):
 # 7–10. Download, progress, cancel, verification
 # --------------------------------------------------------------------------- #
 
-def _controller_to_available(monkeypatch, tmp_path, port, version="9.9.9", with_checksum=True):
+def _controller_to_available(monkeypatch, tmp_path, port, version="9.9.9",
+                             with_checksum=True, with_msi=False, channel="exe"):
     fixture = tmp_path / "latest.json"
-    fixture.write_text(json.dumps(_release_json(version, port, with_checksum)), encoding="utf-8")
+    fixture.write_text(
+        json.dumps(_release_json(version, port, with_checksum, with_msi=with_msi)),
+        encoding="utf-8",
+    )
     monkeypatch.setenv("N13_UPDATE_API_URL", fixture.as_uri())
+    monkeypatch.setattr(updater, "detect_install_channel", lambda: channel)
     controller = UpdateController(config=None)
     controller.check()
     assert _wait_state(controller, {UpdateState.AVAILABLE}) == UpdateState.AVAILABLE
@@ -209,6 +271,75 @@ def test_download_progress_and_verify_success(file_server, monkeypatch, tmp_path
     # Staging lives under %TEMP%\N13-Updater, never in the install dir.
     assert str(tmp_path) not in str(path)
     assert updater.TEMP_ROOT_NAME in str(path)
+    controller._cleanup_staging()
+
+
+def test_msi_channel_downloads_msi_and_its_own_checksum(
+        file_server, monkeypatch, tmp_path):
+    server, _, _ = file_server
+    controller = _controller_to_available(
+        monkeypatch, tmp_path, server.server_port, with_msi=True, channel="msi")
+    controller.download()
+    state = _wait_state(controller, {UpdateState.READY_TO_INSTALL, UpdateState.FAILED})
+    assert state == UpdateState.READY_TO_INSTALL
+    snapshot = controller.get_state()
+    assert snapshot["installer_channel"] == "msi"
+    path = Path(snapshot["download_path"])
+    assert path.name == updater.MSI_INSTALLER_NAME
+    assert path.is_file()
+    assert path.read_bytes() == FAKE_MSI_INSTALLER
+    assert sha256_file(path) == hashlib.sha256(FAKE_MSI_INSTALLER).hexdigest()
+    controller._cleanup_staging()
+
+
+def test_exe_channel_still_downloads_exe_when_msi_asset_exists(
+        file_server, monkeypatch, tmp_path):
+    server, _, _ = file_server
+    controller = _controller_to_available(
+        monkeypatch, tmp_path, server.server_port, with_msi=True, channel="exe")
+    controller.download()
+    state = _wait_state(controller, {UpdateState.READY_TO_INSTALL, UpdateState.FAILED})
+    assert state == UpdateState.READY_TO_INSTALL
+    snapshot = controller.get_state()
+    assert snapshot["installer_channel"] == "exe"
+    path = Path(snapshot["download_path"])
+    assert path.name == updater.INSTALLER_NAME
+    assert path.read_bytes() == FAKE_INSTALLER
+    controller._cleanup_staging()
+
+
+def test_msi_channel_missing_msi_asset_fails_without_using_exe(
+        file_server, monkeypatch, tmp_path):
+    server, _, _ = file_server
+    controller = _controller_to_available(
+        monkeypatch, tmp_path, server.server_port, with_msi=False, channel="msi")
+    controller.download()
+    state = _wait_state(controller, {UpdateState.READY_TO_INSTALL, UpdateState.FAILED})
+    assert state == UpdateState.FAILED
+    snapshot = controller.get_state()
+    assert snapshot["error"]["code"] == UpdateError.NO_INSTALLER
+    assert "MSI" in snapshot["error"]["message"]
+    assert snapshot["download_path"] is None
+    assert controller._staging is None
+
+
+def test_install_hands_msi_channel_to_updater(file_server, monkeypatch, tmp_path):
+    server, _, _ = file_server
+    controller = _controller_to_available(
+        monkeypatch, tmp_path, server.server_port, with_msi=True, channel="msi")
+    controller.download()
+    assert _wait_state(controller, {UpdateState.READY_TO_INSTALL}) == UpdateState.READY_TO_INSTALL
+    captured = {}
+
+    def fake_launch(**kwargs):
+        captured.update(kwargs)
+        return True, None
+
+    monkeypatch.setattr(updater, "launch_powershell_updater", fake_launch)
+    ok, err = controller.install()
+    assert ok and err is None
+    assert captured["channel"] == "msi"
+    assert Path(captured["installer_path"]).name == updater.MSI_INSTALLER_NAME
     controller._cleanup_staging()
 
 
@@ -321,6 +452,39 @@ def test_updater_script_contains_mandatory_stages(tmp_path):
     assert "ExpectedVersion" in text
 
 
+def test_msi_updater_script_contract():
+    text = updater.POWERSHELL_UPDATER
+    for token in (
+        "InstallerType",
+        "msiexec.exe",
+        '"/i"',
+        '"/qn"',
+        '"/norestart"',
+        "INSTALLFOLDER=",
+        '"/l*v"',
+        "msi-install.log",
+        "INSTALL_CANCELLED",
+        "1602",
+        "1223",
+        "1603",
+        "3010",
+        "1641",
+        "msiChannel",
+        "msi-install-last.log",
+        "update-error.txt",
+        "Publish-MsiLog",
+        'Start-Process -FilePath "msiexec.exe"',
+    ):
+        assert token in text, f"missing MSI updater token {token!r}"
+    # Acknowledge only after checksum validation so pre-flight failures keep N13 open.
+    verify_index = text.index("$actual -ne $ExpectedSha256")
+    marker_index = text.index('Set-Content -LiteralPath (Join-Path $WorkDir "update.started")')
+    assert marker_index > verify_index
+    # The updater changes out of WorkDir before deleting it after success.
+    assert "Set-Location -LiteralPath ([System.IO.Path]::GetTempPath())" in text
+    assert text.index("Set-Location -LiteralPath ([System.IO.Path]::GetTempPath())") < text.index("Remove-Item -LiteralPath $WorkDir")
+
+
 def test_updater_never_deletes_user_data():
     """Regression: updates must preserve %LOCALAPPDATA%\\N13.
 
@@ -403,6 +567,54 @@ def test_launch_updater_does_not_require_uninstaller(tmp_path, monkeypatch):
     assert "-Uninstaller" not in captured["args"]
     assert "-InstallDir" in captured["args"]
     assert str(fake_dir) in captured["args"]
+    assert captured["args"][captured["args"].index("-InstallerType") + 1] == "EXE"
+
+
+def test_launch_updater_passes_msi_type_and_retries_without_breakaway(
+        tmp_path, monkeypatch):
+    fake_dir = tmp_path / "install"
+    fake_dir.mkdir()
+    (fake_dir / "N13.exe").write_bytes(b"x")
+    staging = tmp_path / "stage"
+    staging.mkdir()
+    installer = staging / updater.MSI_INSTALLER_NAME
+    installer.write_bytes(b"x")
+    breakaway = 0x01000000
+    base = 0x04000000
+    monkeypatch.setattr(updater, "_BREAKAWAY_FROM_JOB", breakaway)
+    monkeypatch.setattr(updater, "_CREATE_FLAGS", base | breakaway)
+    calls = []
+
+    class _FakeProc:
+        pid = 4243
+        returncode = None
+
+        def poll(self):
+            return None
+
+    def fake_popen(args, **kwargs):
+        calls.append((list(args), dict(kwargs)))
+        if len(calls) == 1:
+            raise PermissionError(13, "Access is denied", None, 5)
+        (staging / updater.UPDATER_START_MARKER).write_text("ok", encoding="ascii")
+        return _FakeProc()
+
+    monkeypatch.setattr(updater.subprocess, "Popen", fake_popen)
+    ok, err = launch_powershell_updater(
+        staging=staging,
+        installer_path=installer,
+        expected_checksum="a" * 64,
+        expected_version="1.5.9",
+        app_install_dir=fake_dir,
+        pid=123,
+        channel="msi",
+    )
+    assert ok and err is None
+    assert len(calls) == 2
+    args = calls[0][0]
+    assert args[args.index("-InstallerType") + 1] == "MSI"
+    assert calls[0][1]["creationflags"] == base | breakaway
+    assert calls[1][1]["creationflags"] == base
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell")

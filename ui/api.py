@@ -1731,13 +1731,14 @@ class Api(ProjectsApiMixin):
         """Hand the verified installer to the independent PowerShell updater.
 
         Sequence: the updater script (update.ps1, staged in %TEMP%) is
-        launched detached via powershell.exe and must confirm it is alive
-        BEFORE N13 shuts down; only then does the normal safe-shutdown path
-        run and the process exit.  The PowerShell updater waits for N13 to
-        terminate, runs the real uninstaller (unins000.exe), verifies the old
-        installation is gone, deletes %LOCALAPPDATA%\\N13, installs the new
-        build into the SAME directory, verifies the new N13.exe version,
-        relaunches it and cleans up.  N13 itself never runs the installer.
+        launched detached via powershell.exe and must verify the installer
+        checksum and confirm it is alive BEFORE N13 shuts down; only then does
+        the normal safe-shutdown path run and the process exit.  The PowerShell
+        updater waits for N13 to terminate, runs the verified EXE installer
+        (@DIR) or MSI package through Windows Installer (INSTALLFOLDER=) into
+        the SAME directory without removing %LOCALAPPDATA%\\N13, verifies the
+        new N13.exe version, relaunches it and cleans up.  N13 itself never
+        runs the installer.
         """
         import threading
 
