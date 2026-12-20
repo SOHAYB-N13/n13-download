@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>N13 — Downloads, Under Control</title>
 <meta name="description" content="Watch the 60-second cinematic introduction to N13 Download Manager for Windows and Android.">
 <meta name="theme-color" content="#090305">
@@ -30,6 +30,7 @@
   html { -webkit-text-size-adjust: 100%; }
   body {
     min-height: 100vh;
+    min-height: 100dvh;
     display: flex;
     flex-direction: column;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -38,16 +39,22 @@
       linear-gradient(180deg, #0d0407 0%, var(--bg) 58%, #070203 100%);
     color: var(--text);
     line-height: 1.6;
+    overflow-wrap: break-word;
   }
   a { color: inherit; }
-  .wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  .wrap {
+    width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 24px;
+    padding-left: max(24px, env(safe-area-inset-left));
+    padding-right: max(24px, env(safe-area-inset-right));
+  }
 
   .site-header { border-bottom: 1px solid rgba(255, 255, 255, .06); }
   .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 20px; padding-bottom: 20px; }
-  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
-  .brand img { width: 32px; height: 32px; border-radius: 8px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .10); }
-  .nav { display: flex; align-items: center; gap: 24px; font-size: 14px; }
-  .nav a { color: var(--muted); text-decoration: none; transition: color .15s ease; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-size: 15px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; flex: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .10); }
+  .brand-short { display: none; }
+  .nav { display: flex; align-items: center; gap: 24px; font-size: 14px; white-space: nowrap; }
+  .nav a { color: var(--muted); text-decoration: none; padding: 8px 0; transition: color .15s ease; }
   .nav a:hover { color: #fff; }
 
   main.wrap { flex: 1; padding-top: 34px; padding-bottom: 64px; }
@@ -67,18 +74,19 @@
     background: #000; border: 1px solid rgba(255, 255, 255, .12);
     box-shadow: 0 26px 70px rgba(0, 0, 0, .55), 0 0 90px rgba(190, 22, 48, .13);
   }
-  .player video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000; }
+  .player video { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000; }
   .player-overlay {
-    position: absolute; inset: 0; z-index: 2;
+    position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2;
     display: flex; align-items: center; justify-content: center;
-    padding: 20px; cursor: pointer;
-    background: radial-gradient(ellipse at center, rgba(9, 3, 5, .12) 0%, rgba(9, 3, 5, .36) 72%, rgba(9, 3, 5, .62) 100%);
+    padding: 16px; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    background: radial-gradient(ellipse at center, rgba(9, 3, 5, .10) 0%, rgba(9, 3, 5, .34) 72%, rgba(9, 3, 5, .60) 100%);
   }
   .player-overlay[hidden] { display: none; }
   .play-film {
-    display: inline-flex; align-items: center; gap: 10px;
-    padding: 14px 26px; border: 0; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+    min-height: 48px; padding: 14px 28px; border: 0; border-radius: 999px; cursor: pointer;
     font: inherit; font-size: 16px; font-weight: 700; line-height: 1; letter-spacing: -.01em; color: #fff;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none;
     background: linear-gradient(180deg, #f03a54, #cf1d38);
     box-shadow: 0 14px 36px rgba(0, 0, 0, .45), 0 10px 28px rgba(207, 29, 56, .45), inset 0 1px 0 rgba(255, 255, 255, .22);
     transition: transform .15s ease, background .15s ease, box-shadow .15s ease;
@@ -108,8 +116,9 @@
   .actions { display: flex; flex-wrap: wrap; gap: 10px; }
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    padding: 11px 18px; border-radius: 10px; border: 1px solid transparent;
+    min-height: 46px; padding: 11px 18px; border-radius: 10px; border: 1px solid transparent;
     font-size: 14px; font-weight: 650; line-height: 1; text-decoration: none;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
     transition: transform .15s ease, background .15s ease, border-color .15s ease;
   }
   .btn:hover { transform: translateY(-1px); }
@@ -121,33 +130,126 @@
   .btn-ghost { color: var(--text); border-color: var(--line-strong); background: rgba(255, 255, 255, .03); }
   .btn-ghost:hover { border-color: rgba(255, 255, 255, .30); background: rgba(255, 255, 255, .07); }
   .size { padding-left: 9px; margin-left: 1px; border-left: 1px solid rgba(255, 255, 255, .26); font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .74); }
+  .alt-download { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .alt-download a { display: inline-block; padding: 4px 2px; color: var(--crimson-soft); text-decoration: underline; text-underline-offset: 2px; }
+  .alt-download a span { color: var(--muted); text-decoration: none; white-space: nowrap; }
 
   .site-footer { border-top: 1px solid rgba(255, 255, 255, .06); color: var(--muted); font-size: 13px; }
-  .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 20px; padding-top: 20px; padding-bottom: 24px; }
+  .footer-inner {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 20px;
+    padding-top: 20px; padding-bottom: 24px;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
   .site-footer a { color: var(--muted); text-decoration: none; }
   .site-footer a:hover { color: var(--text); }
 
+  /* Touch devices: no hover-only affordances */
+  @media (hover: none) {
+    .nav a:hover { color: var(--muted); }
+    .btn:hover, .play-film:hover { transform: none; }
+    .btn-primary:hover, .play-film:hover { background: linear-gradient(180deg, #f03a54, #cf1d38); }
+    .btn-ghost:hover, .site-footer a:hover { border-color: var(--line-strong); background: rgba(255, 255, 255, .03); color: var(--muted); }
+  }
+
+  /* Phones and small tablets */
   @media (max-width: 720px) {
-    .wrap { padding: 0 16px; }
-    .header-inner { padding-top: 15px; padding-bottom: 15px; }
-    .nav { gap: 14px; font-size: 13px; }
-    main.wrap { padding-top: 24px; padding-bottom: 44px; }
-    .hero { margin-bottom: 20px; }
-    .eyebrow::before, .eyebrow::after { width: 20px; }
+    .wrap {
+      padding-left: max(16px, env(safe-area-inset-left));
+      padding-right: max(16px, env(safe-area-inset-right));
+    }
+    .header-inner { padding-top: 14px; padding-bottom: 14px; gap: 12px; }
+    .brand { gap: 9px; font-size: 14px; }
+    .brand img { width: 30px; height: 30px; }
+    .nav { gap: 16px; font-size: 13px; }
+    main.wrap { padding-top: 22px; padding-bottom: 40px; }
+    .hero { margin-bottom: 18px; }
+    .eyebrow { gap: 10px; margin-bottom: 8px; font-size: 11px; letter-spacing: .2em; }
+    .eyebrow::before, .eyebrow::after { width: 18px; }
+    h1 { margin-bottom: 10px; font-size: clamp(1.95rem, 6.8vw, 2.75rem); line-height: 1.06; letter-spacing: -.03em; }
+    .lede { max-width: 470px; font-size: .98rem; line-height: 1.55; }
+    .player { border-radius: 14px; }
+    .play-film { min-height: 50px; padding: 13px 24px; gap: 9px; font-size: 15.5px; }
+    .player-notice { margin-top: 12px; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; }
+    .info { flex-direction: column; align-items: stretch; gap: 14px; margin-top: 16px; padding: 16px; border-radius: 14px; }
+    .meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; font-size: 13px; }
+    .meta span { min-width: 0; white-space: normal; }
+    .meta span + span::before { content: none; display: none; }
+    .actions { width: 100%; display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .btn { width: 100%; min-height: 48px; padding: 12px 16px; font-size: 15px; }
+    .btn-ghost { font-size: 14px; }
+    .alt-download { font-size: 12.5px; }
+    .footer-inner { justify-content: center; gap: 4px 12px; padding-top: 18px; padding-bottom: 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px)); font-size: 12.5px; }
+  }
+
+  /* Small phones */
+  @media (max-width: 480px) {
+    .wrap {
+      padding-left: max(14px, env(safe-area-inset-left));
+      padding-right: max(14px, env(safe-area-inset-right));
+    }
+    .brand-full { display: none; }
+    .brand-short { display: inline; }
+    .nav { gap: 14px; }
+    .nav-app-suffix { display: none; }
+    h1 { font-size: clamp(1.9rem, 8.2vw, 2.35rem); }
+    .lede { font-size: .95rem; }
+  }
+
+  /* Compact phones (320–359 px) */
+  @media (max-width: 359px) {
+    .wrap {
+      padding-left: max(12px, env(safe-area-inset-left));
+      padding-right: max(12px, env(safe-area-inset-right));
+    }
+    .header-inner { padding-top: 12px; padding-bottom: 12px; }
+    .brand { font-size: 13.5px; }
+    .brand img { width: 28px; height: 28px; }
+    .nav { gap: 12px; font-size: 12.5px; }
+    main.wrap { padding-top: 18px; padding-bottom: 34px; }
+    .hero { margin-bottom: 14px; }
+    h1 { font-size: 1.8rem; }
+    .lede { font-size: .92rem; }
     .player { border-radius: 12px; }
-    .play-film { padding: 12px 22px; font-size: 15px; }
-    .player-notice { font-size: 13px; margin-top: 12px; }
-    .info { flex-direction: column; align-items: stretch; padding: 16px; border-radius: 14px; }
-    .actions { width: 100%; }
-    .actions .btn { flex: 1 1 auto; }
-    .footer-inner { justify-content: center; text-align: center; padding-top: 18px; padding-bottom: 22px; }
+    .play-film { min-height: 48px; padding: 12px 20px; font-size: 15px; }
+    .player-notice { margin-top: 10px; padding: 9px 10px; font-size: 12.5px; }
+    .info { gap: 12px; margin-top: 14px; padding: 14px; }
+    .meta { gap: 5px 8px; font-size: 12px; }
+    .btn { font-size: 14.5px; }
+    .alt-download { font-size: 12px; }
   }
-  @media (max-width: 420px) {
-    .brand span { font-size: 14px; }
-    .nav { gap: 12px; }
-    .meta { font-size: 13px; }
-    .meta span + span::before { margin: 0 7px; }
+
+  /* Phones in landscape: keep the player and Play button above the fold */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .header-inner { padding-top: 8px; padding-bottom: 8px; }
+    .brand { font-size: 13px; }
+    .brand img { width: 28px; height: 28px; }
+    .nav { gap: 14px; font-size: 12.5px; }
+    .nav a { padding: 5px 0; }
+    main.wrap { padding-top: 10px; padding-bottom: 24px; }
+    .hero { margin-bottom: 10px; }
+    .eyebrow { gap: 8px; margin-bottom: 2px; font-size: 9.5px; letter-spacing: .18em; }
+    .eyebrow::before, .eyebrow::after { width: 14px; }
+    h1 { margin-bottom: 3px; font-size: clamp(1.35rem, 4vw, 1.8rem); line-height: 1.05; }
+    .lede { max-width: 640px; font-size: .84rem; line-height: 1.4; }
+    .player {
+      width: min(100%, calc((100vh - 158px) * 16 / 9));
+      width: min(100%, calc((100dvh - 158px) * 16 / 9));
+      margin-left: auto; margin-right: auto; border-radius: 12px;
+    }
+    .player-overlay { padding: 10px; }
+    .play-film { min-height: 44px; padding: 10px 20px; gap: 8px; font-size: 14px; }
+    .player-notice { margin-top: 8px; padding: 8px 10px; font-size: 12px; border-radius: 10px; }
+    .info { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; padding: 12px 14px; border-radius: 12px; }
+    .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; font-size: 12.5px; }
+    .meta span { white-space: nowrap; }
+    .meta span + span::before { content: "·"; display: inline; margin: 0 7px; color: rgba(255, 255, 255, .28); }
+    .actions { width: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn { width: auto; min-height: 44px; padding: 9px 14px; font-size: 13px; }
+    .alt-download { font-size: 11.5px; }
+    .alt-download a { padding: 2px; }
+    .footer-inner { padding-top: 12px; padding-bottom: 14px; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); font-size: 12px; }
   }
+
   @media (prefers-reduced-motion: reduce) {
     .btn, .nav a, .site-footer a, .play-film { transition: none; }
     .btn:hover, .play-film:hover { transform: none; }
@@ -158,13 +260,14 @@
 
 <header class="site-header">
   <div class="wrap header-inner">
-    <a class="brand" href="https://github.com/SOHAYB-N13/n13-download">
+    <a class="brand" href="https://github.com/SOHAYB-N13/n13-download" aria-label="N13 Download Manager on GitHub">
       <img src="assets/icons/icon-256.png" width="32" height="32" alt="">
-      <span>N13 Download Manager</span>
+      <span class="brand-full">N13 Download Manager</span>
+      <span class="brand-short">N13 Film</span>
     </a>
     <nav class="nav" aria-label="Site links">
       <a href="https://github.com/SOHAYB-N13/n13-download">GitHub</a>
-      <a href="https://github.com/SOHAYB-N13/n13-download/releases/latest">Download app</a>
+      <a class="nav-app" href="https://github.com/SOHAYB-N13/n13-download/releases/latest">Download<span class="nav-app-suffix">&nbsp;app</span></a>
     </nav>
   </div>
 </header>
@@ -178,9 +281,10 @@
 
   <section class="player" aria-label="N13 Download Manager film">
     <video id="film" controls playsinline preload="metadata"
-           poster="assets/video/n13-film-poster.jpg" width="1920" height="1080">
-      <source id="filmSource" src="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" type="video/mp4">
-      Your browser cannot play this video. <a href="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" download>Download the MP4</a>.
+           poster="assets/video/n13-film-poster.jpg" width="1280" height="720">
+      <source id="filmSourceHevc" src="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" type='video/mp4; codecs="hvc1.2.4.L120.90"'>
+      <source id="filmSourceH264" src="assets/video/N13_Download_Manager_Cinematic_60s_English_720p_h264.mp4" type='video/mp4; codecs="avc1.64001f"'>
+      Your browser cannot play this video. <a href="assets/video/N13_Download_Manager_Cinematic_60s_English_720p_h264.mp4" download>Download the MP4</a>.
     </video>
     <div class="player-overlay" id="playerOverlay" hidden>
       <button class="play-film" id="playFilmBtn" type="button">
@@ -199,11 +303,12 @@
       <span>Windows &amp; Android</span>
     </div>
     <div class="actions">
-      <a class="btn btn-primary" href="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" download="N13_Download_Manager_Cinematic_60s_English_1080p.mp4">
-        Download MP4 <span class="size">9.9 MB</span>
+      <a class="btn btn-primary" href="assets/video/N13_Download_Manager_Cinematic_60s_English_720p_h264.mp4" download="N13_Download_Manager_Cinematic_60s_English_720p_H264.mp4">
+        Download MP4 <span class="size">11.3 MB</span>
       </a>
       <a class="btn btn-ghost" href="https://github.com/SOHAYB-N13/n13-download">View on GitHub</a>
     </div>
+    <p class="alt-download">Original 1080p HEVC file: <a href="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" download="N13_Download_Manager_Cinematic_60s_English_1080p.mp4">Download <span>9.9 MB</span></a></p>
   </section>
 </main>
 
@@ -219,14 +324,35 @@
   'use strict';
 
   var video = document.getElementById('film');
-  var source = document.getElementById('filmSource');
   var overlay = document.getElementById('playerOverlay');
   var playBtn = document.getElementById('playFilmBtn');
   var notice = document.getElementById('playerNotice');
 
   if (!video || !overlay || !playBtn || !notice) return;
 
-  var wantsAutoplay = new URLSearchParams(window.location.search).get('play') === '1';
+  // Phones and small screens always use the H.264 stream for reliable playback.
+  // Desktop keeps the 1080p HEVC stream when the browser reports codec support.
+  var hevcSource = document.getElementById('filmSourceHevc');
+  var desktopFinePointer = false;
+  try {
+    var touchDevice = (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) || ('ontouchstart' in window);
+    desktopFinePointer = !touchDevice && window.matchMedia('(min-width: 821px) and (pointer: fine)').matches;
+  } catch (err) {
+    desktopFinePointer = false;
+  }
+  if (hevcSource && !desktopFinePointer) {
+    hevcSource.parentNode.removeChild(hevcSource);
+    video.load();
+  }
+
+  var sources = video.querySelectorAll('source');
+  var lastSource = sources.length ? sources[sources.length - 1] : null;
+  var wantsAutoplay = false;
+  try {
+    wantsAutoplay = new URLSearchParams(window.location.search).get('play') === '1';
+  } catch (err) {
+    wantsAutoplay = false;
+  }
   var autoplayTried = false;
   var failed = false;
 
@@ -254,17 +380,17 @@
   function showBlockedPrompt() {
     if (failed) return;
     showPlayOverlay();
-    showNotice('Autoplay with sound was blocked by your browser. Press Play Film to start watching.');
+    showNotice('Autoplay with sound was blocked. Press Play Film to start watching.');
   }
 
   function showError() {
     failed = true;
     playBtn.disabled = false;
     overlay.hidden = true;
-    showNotice('The film could not be played in this browser. Download the MP4 below to watch it locally.');
+    showNotice('The film could not be played in this browser. Download the MP4 below to watch it.');
   }
 
-  function handlePlayFailure(err, sourceLabel) {
+  function handlePlayFailure(err) {
     playBtn.disabled = false;
     var name = err && err.name ? err.name : '';
     if (name === 'AbortError') {
@@ -287,7 +413,7 @@
     try {
       promise = video.play();
     } catch (err) {
-      handlePlayFailure(err, sourceLabel);
+      handlePlayFailure(err);
       return;
     }
     if (promise && typeof promise.then === 'function') {
@@ -296,7 +422,7 @@
         hideOverlay();
         hideNotice();
       }).catch(function (err) {
-        handlePlayFailure(err, sourceLabel);
+        handlePlayFailure(err);
       });
     } else {
       playBtn.disabled = false;
@@ -322,7 +448,7 @@
   });
 
   video.addEventListener('error', showError);
-  if (source) source.addEventListener('error', showError);
+  if (lastSource) lastSource.addEventListener('error', showError);
 
   if (wantsAutoplay) {
     video.preload = 'auto';

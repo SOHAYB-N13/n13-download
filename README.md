@@ -40,7 +40,7 @@ A 60-second cinematic introduction to N13 Download Manager for Windows and Andro
   <img src="assets/video/n13-film-thumbnail.jpg" alt="Play the N13 Download Manager 60-second film" width="100%">
 </a>
 
-[**▶︎ Play Film**](https://sohayb-n13.github.io/n13-download/film.html?play=1) &nbsp;·&nbsp; [**Download MP4**](assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4) <sub>(9.9 MB)</sub>
+[**▶︎ Play Film**](https://sohayb-n13.github.io/n13-download/film.html?play=1) &nbsp;·&nbsp; [**Download MP4**](assets/video/N13_Download_Manager_Cinematic_60s_English_720p_h264.mp4) <sub>(11.3 MB)</sub>
 
 <sub><b>60 seconds</b> · 1080p · English narration · Windows &amp; Android</sub>
 
