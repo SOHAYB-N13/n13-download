@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>N13 Download Manager — 60-Second Film</title>
+<meta name="description" content="Watch the 60-second cinematic introduction to N13 Download Manager for Windows and Android.">
+<meta name="theme-color" content="#090305">
+<meta property="og:type" content="video.other">
+<meta property="og:title" content="N13 Download Manager — 60-Second Film">
+<meta property="og:description" content="A 60-second cinematic introduction to N13 Download Manager for Windows and Android.">
+<meta property="og:image" content="https://sohayb-n13.github.io/n13-download/assets/video/n13-film-poster.jpg">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="900">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="assets/icons/icon-256.png">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #090305;
+    --panel: #13070a;
+    --text: #f8eff1;
+    --muted: #bda7ad;
+    --crimson: #e42a45;
+    --crimson-soft: #ff6478;
+    --line: rgba(255, 255, 255, .10);
+    --line-strong: rgba(255, 255, 255, .18);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background:
+      radial-gradient(900px 440px at 50% -150px, rgba(190, 22, 48, .36), transparent 72%),
+      linear-gradient(180deg, #0d0407 0%, var(--bg) 58%, #070203 100%);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  a { color: inherit; }
+  .wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  .site-header { border-bottom: 1px solid rgba(255, 255, 255, .06); }
+  .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 20px; padding-bottom: 20px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .10); }
+  .nav { display: flex; align-items: center; gap: 24px; font-size: 14px; }
+  .nav a { color: var(--muted); text-decoration: none; transition: color .15s ease; }
+  .nav a:hover { color: #fff; }
+
+  main.wrap { flex: 1; padding-top: 34px; padding-bottom: 64px; }
+  .hero { max-width: 780px; margin: 0 auto 26px; text-align: center; }
+  .eyebrow {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    margin-bottom: 12px; color: var(--crimson-soft);
+    font-size: 12px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase;
+  }
+  .eyebrow::before, .eyebrow::after { content: ""; width: 28px; height: 1px; background: rgba(228, 42, 69, .75); }
+  h1 { margin-bottom: 12px; font-size: clamp(2.1rem, 5vw, 3.25rem); line-height: 1.04; letter-spacing: -.035em; font-weight: 750; }
+  h1 span { color: var(--crimson-soft); }
+  .lede { max-width: 640px; margin: 0 auto; color: var(--muted); font-size: clamp(1rem, 1.4vw, 1.1rem); line-height: 1.65; }
+
+  .player video {
+    display: block; width: 100%; height: auto; aspect-ratio: 16 / 9;
+    background: #000; border: 1px solid rgba(255, 255, 255, .12); border-radius: 16px;
+    box-shadow: 0 26px 70px rgba(0, 0, 0, .55), 0 0 90px rgba(190, 22, 48, .13);
+  }
+
+  .info {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 24px;
+    margin-top: 22px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 16px;
+    background: linear-gradient(180deg, rgba(26, 11, 15, .86), rgba(14, 6, 9, .86));
+  }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 14px; }
+  .meta span { display: inline-flex; align-items: center; white-space: nowrap; }
+  .meta span + span::before { content: "·"; margin: 0 10px; color: rgba(255, 255, 255, .28); }
+  .meta b { color: var(--text); font-weight: 600; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 11px 18px; border-radius: 10px; border: 1px solid transparent;
+    font-size: 14px; font-weight: 650; line-height: 1; text-decoration: none;
+    transition: transform .15s ease, background .15s ease, border-color .15s ease;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn-primary {
+    color: #fff; background: linear-gradient(180deg, #f03a54, #cf1d38);
+    box-shadow: 0 10px 26px rgba(207, 29, 56, .32), inset 0 1px 0 rgba(255, 255, 255, .18);
+  }
+  .btn-primary:hover { background: linear-gradient(180deg, #ff4862, #dc2541); }
+  .btn-ghost { color: var(--text); border-color: var(--line-strong); background: rgba(255, 255, 255, .03); }
+  .btn-ghost:hover { border-color: rgba(255, 255, 255, .30); background: rgba(255, 255, 255, .07); }
+  .size { padding-left: 9px; margin-left: 1px; border-left: 1px solid rgba(255, 255, 255, .26); font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .74); }
+
+  .site-footer { border-top: 1px solid rgba(255, 255, 255, .06); color: var(--muted); font-size: 13px; }
+  .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 20px; padding-top: 20px; padding-bottom: 24px; }
+  .site-footer a { color: var(--muted); text-decoration: none; }
+  .site-footer a:hover { color: var(--text); }
+
+  @media (max-width: 720px) {
+    .wrap { padding: 0 16px; }
+    .header-inner { padding-top: 15px; padding-bottom: 15px; }
+    .nav { gap: 14px; font-size: 13px; }
+    main.wrap { padding-top: 24px; padding-bottom: 44px; }
+    .hero { margin-bottom: 20px; }
+    .eyebrow::before, .eyebrow::after { width: 20px; }
+    .player video { border-radius: 12px; }
+    .info { flex-direction: column; align-items: stretch; padding: 16px; border-radius: 14px; }
+    .actions { width: 100%; }
+    .actions .btn { flex: 1 1 auto; }
+    .footer-inner { justify-content: center; text-align: center; padding-top: 18px; padding-bottom: 22px; }
+  }
+  @media (max-width: 420px) {
+    .brand span { font-size: 14px; }
+    .nav { gap: 12px; }
+    .meta { font-size: 13px; }
+    .meta span + span::before { margin: 0 7px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn, .nav a, .site-footer a { transition: none; }
+    .btn:hover { transform: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="https://github.com/SOHAYB-N13/n13-download">
+      <img src="assets/icons/icon-256.png" width="32" height="32" alt="">
+      <span>N13 Download Manager</span>
+    </a>
+    <nav class="nav" aria-label="Site links">
+      <a href="https://github.com/SOHAYB-N13/n13-download">GitHub</a>
+      <a href="https://github.com/SOHAYB-N13/n13-download/releases/latest">Download app</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <p class="eyebrow">The Film</p>
+    <h1>Downloads, <span>under control.</span></h1>
+    <p class="lede">A 60-second cinematic introduction to N13 Download Manager for Windows and Android — from the first link to a queue under control.</p>
+  </section>
+
+  <section class="player" aria-label="N13 Download Manager film">
+    <video id="film" controls playsinline preload="metadata"
+           poster="assets/video/n13-film-poster.jpg" width="1920" height="1080">
+      <source src="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" type="video/mp4">
+      Your browser cannot play this video. <a href="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" download>Download the MP4</a>.
+    </video>
+  </section>
+
+  <section class="info" aria-label="Film details and downloads">
+    <div class="meta">
+      <span><b>60 seconds</b></span>
+      <span>1080p</span>
+      <span>English narration</span>
+      <span>Windows &amp; Android</span>
+    </div>
+    <div class="actions">
+      <a class="btn btn-primary" href="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" download="N13_Download_Manager_Cinematic_60s_English_1080p.mp4">
+        Download MP4 <span class="size">9.9 MB</span>
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/SOHAYB-N13/n13-download">View on GitHub</a>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>© 2026 N13 · Released under the MIT License</span>
+    <a href="https://github.com/SOHAYB-N13/n13-download">github.com/SOHAYB-N13/n13-download</a>
+  </div>
+</footer>
+
+</body>
+</html>

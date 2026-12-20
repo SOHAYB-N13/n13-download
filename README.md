@@ -26,15 +26,32 @@ installer-channel detection, clearer update logging, and the v1.5.8 download
 engine reliability and performance improvements. Existing v1.5.8 MSI users
 must install v1.5.9 manually once. [Release notes →](RELEASE_NOTES.md)
 
-[Download](#download) · [Film](#film) · [Features](#features) · [Android](#android) · [Documentation](#documentation) · [Contributing](#contributing)
+[Download](#download) · [Film](#film-downloads-under-control) · [Features](#features) · [Android](#android) · [Documentation](#documentation) · [Contributing](#contributing)
 
 </div>
 
-## Film
+## Film: Downloads, Under Control
+
+A 60-second cinematic introduction to N13 Download Manager for Windows and Android — from the first link to a queue under control.
+
+<div align="center">
+
+<a href="https://sohayb-n13.github.io/n13-download/film.html">
+  <img src="assets/video/n13-film-thumbnail.jpg" alt="Watch the N13 Download Manager 60-second film" width="100%">
+</a>
+
+[**▶︎ Watch Film**](https://sohayb-n13.github.io/n13-download/film.html) &nbsp;·&nbsp; [**Download MP4**](assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4) <sub>(9.9 MB)</sub>
+
+<sub><b>60 seconds</b> · 1080p · English narration · Windows &amp; Android</sub>
+
+</div>
+
+<details>
+<summary><b>Play inline on GitHub</b></summary>
 
 https://github.com/user-attachments/assets/c98fbf1c-5d37-4ca9-abf3-36fb394975b0
 
-**N13 Download Manager — 60-second film** · 1080p · Windows & Android · [Download MP4](assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4)
+</details>
 
 ## Why N13?
 
