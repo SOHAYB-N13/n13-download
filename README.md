@@ -32,12 +32,9 @@ must install v1.5.9 manually once. [Release notes →](RELEASE_NOTES.md)
 
 ## Film
 
-<video controls preload="metadata" width="100%">
-  <source src="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" type="video/mp4">
-  <a href="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4">Watch the 60-second N13 Download Manager film</a>
-</video>
+https://github.com/user-attachments/assets/c98fbf1c-5d37-4ca9-abf3-36fb394975b0
 
-**[▶ Watch the 60-second N13 Download Manager film](assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4)** · 1080p · 60 seconds
+**N13 Download Manager — 60-second film** · 1080p · Windows & Android · [Download MP4](assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4)
 
 ## Why N13?
 
