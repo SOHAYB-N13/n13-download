@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>N13 Download Manager — 60-Second Film</title>
+<title>N13 — Downloads, Under Control</title>
 <meta name="description" content="Watch the 60-second cinematic introduction to N13 Download Manager for Windows and Android.">
 <meta name="theme-color" content="#090305">
 <meta property="og:type" content="video.other">
-<meta property="og:title" content="N13 Download Manager — 60-Second Film">
+<meta property="og:title" content="N13 — Downloads, Under Control">
 <meta property="og:description" content="A 60-second cinematic introduction to N13 Download Manager for Windows and Android.">
 <meta property="og:image" content="https://sohayb-n13.github.io/n13-download/assets/video/n13-film-poster.jpg">
 <meta property="og:image:width" content="1600">
@@ -62,11 +62,39 @@
   h1 span { color: var(--crimson-soft); }
   .lede { max-width: 640px; margin: 0 auto; color: var(--muted); font-size: clamp(1rem, 1.4vw, 1.1rem); line-height: 1.65; }
 
-  .player video {
-    display: block; width: 100%; height: auto; aspect-ratio: 16 / 9;
-    background: #000; border: 1px solid rgba(255, 255, 255, .12); border-radius: 16px;
+  .player {
+    position: relative; border-radius: 16px; overflow: hidden;
+    background: #000; border: 1px solid rgba(255, 255, 255, .12);
     box-shadow: 0 26px 70px rgba(0, 0, 0, .55), 0 0 90px rgba(190, 22, 48, .13);
   }
+  .player video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000; }
+  .player-overlay {
+    position: absolute; inset: 0; z-index: 2;
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px; cursor: pointer;
+    background: radial-gradient(ellipse at center, rgba(9, 3, 5, .12) 0%, rgba(9, 3, 5, .36) 72%, rgba(9, 3, 5, .62) 100%);
+  }
+  .player-overlay[hidden] { display: none; }
+  .play-film {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 14px 26px; border: 0; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 16px; font-weight: 700; line-height: 1; letter-spacing: -.01em; color: #fff;
+    background: linear-gradient(180deg, #f03a54, #cf1d38);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .45), 0 10px 28px rgba(207, 29, 56, .45), inset 0 1px 0 rgba(255, 255, 255, .22);
+    transition: transform .15s ease, background .15s ease, box-shadow .15s ease;
+  }
+  .play-film:hover { transform: translateY(-1px) scale(1.02); background: linear-gradient(180deg, #ff4862, #dc2541); }
+  .play-film:active { transform: translateY(0) scale(1); }
+  .play-film:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+  .play-film:disabled { opacity: .65; cursor: default; transform: none; }
+  .play-film svg { width: 15px; height: 15px; flex: none; fill: currentColor; }
+  .player-notice {
+    margin: 14px 2px 0; padding: 11px 15px;
+    border: 1px solid rgba(228, 42, 69, .38); border-radius: 10px;
+    background: rgba(228, 42, 69, .10);
+    color: #ffdbe0; font-size: 14px; line-height: 1.5; text-align: center;
+  }
+  .player-notice[hidden] { display: none; }
 
   .info {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 24px;
@@ -106,7 +134,9 @@
     main.wrap { padding-top: 24px; padding-bottom: 44px; }
     .hero { margin-bottom: 20px; }
     .eyebrow::before, .eyebrow::after { width: 20px; }
-    .player video { border-radius: 12px; }
+    .player { border-radius: 12px; }
+    .play-film { padding: 12px 22px; font-size: 15px; }
+    .player-notice { font-size: 13px; margin-top: 12px; }
     .info { flex-direction: column; align-items: stretch; padding: 16px; border-radius: 14px; }
     .actions { width: 100%; }
     .actions .btn { flex: 1 1 auto; }
@@ -119,8 +149,8 @@
     .meta span + span::before { margin: 0 7px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .btn, .nav a, .site-footer a { transition: none; }
-    .btn:hover { transform: none; }
+    .btn, .nav a, .site-footer a, .play-film { transition: none; }
+    .btn:hover, .play-film:hover { transform: none; }
   }
 </style>
 </head>
@@ -149,10 +179,17 @@
   <section class="player" aria-label="N13 Download Manager film">
     <video id="film" controls playsinline preload="metadata"
            poster="assets/video/n13-film-poster.jpg" width="1920" height="1080">
-      <source src="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" type="video/mp4">
+      <source id="filmSource" src="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" type="video/mp4">
       Your browser cannot play this video. <a href="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" download>Download the MP4</a>.
     </video>
+    <div class="player-overlay" id="playerOverlay" hidden>
+      <button class="play-film" id="playFilmBtn" type="button">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 2.4v11.2c0 .6.7 1 1.2.6l8.4-5.6c.4-.3.4-.9 0-1.2L5.4 1.8c-.5-.4-1.2 0-1.2.6Z"/></svg>
+        <span>Play Film</span>
+      </button>
+    </div>
   </section>
+  <p class="player-notice" id="playerNotice" role="status" aria-live="polite" hidden></p>
 
   <section class="info" aria-label="Film details and downloads">
     <div class="meta">
@@ -176,6 +213,129 @@
     <a href="https://github.com/SOHAYB-N13/n13-download">github.com/SOHAYB-N13/n13-download</a>
   </div>
 </footer>
+
+<script>
+(function () {
+  'use strict';
+
+  var video = document.getElementById('film');
+  var source = document.getElementById('filmSource');
+  var overlay = document.getElementById('playerOverlay');
+  var playBtn = document.getElementById('playFilmBtn');
+  var notice = document.getElementById('playerNotice');
+
+  if (!video || !overlay || !playBtn || !notice) return;
+
+  var wantsAutoplay = new URLSearchParams(window.location.search).get('play') === '1';
+  var autoplayTried = false;
+  var failed = false;
+
+  function hideOverlay() {
+    overlay.hidden = true;
+    playBtn.disabled = false;
+  }
+
+  function showPlayOverlay() {
+    if (failed) return;
+    playBtn.disabled = false;
+    overlay.hidden = false;
+  }
+
+  function hideNotice() {
+    notice.hidden = true;
+    notice.textContent = '';
+  }
+
+  function showNotice(message) {
+    notice.textContent = message;
+    notice.hidden = false;
+  }
+
+  function showBlockedPrompt() {
+    if (failed) return;
+    showPlayOverlay();
+    showNotice('Autoplay with sound was blocked by your browser. Press Play Film to start watching.');
+  }
+
+  function showError() {
+    failed = true;
+    playBtn.disabled = false;
+    overlay.hidden = true;
+    showNotice('The film could not be played in this browser. Download the MP4 below to watch it locally.');
+  }
+
+  function handlePlayFailure(err, sourceLabel) {
+    playBtn.disabled = false;
+    var name = err && err.name ? err.name : '';
+    if (name === 'AbortError') {
+      // Interrupted playback is not retried automatically.
+      return;
+    }
+    if (name === 'NotAllowedError') {
+      showBlockedPrompt();
+      return;
+    }
+    showError();
+  }
+
+  function startPlayback(sourceLabel) {
+    if (failed) return;
+    // Always attempt playback with sound; never force muted autoplay.
+    video.muted = false;
+    if (sourceLabel === 'user') playBtn.disabled = true;
+    var promise;
+    try {
+      promise = video.play();
+    } catch (err) {
+      handlePlayFailure(err, sourceLabel);
+      return;
+    }
+    if (promise && typeof promise.then === 'function') {
+      promise.then(function () {
+        playBtn.disabled = false;
+        hideOverlay();
+        hideNotice();
+      }).catch(function (err) {
+        handlePlayFailure(err, sourceLabel);
+      });
+    } else {
+      playBtn.disabled = false;
+      hideOverlay();
+      hideNotice();
+    }
+  }
+
+  function attemptAutoplay() {
+    if (!wantsAutoplay || autoplayTried || failed) return;
+    autoplayTried = true;
+    startPlayback('autoplay');
+  }
+
+  overlay.addEventListener('click', function () {
+    startPlayback('user');
+  });
+
+  video.addEventListener('play', function () {
+    playBtn.disabled = false;
+    hideOverlay();
+    hideNotice();
+  });
+
+  video.addEventListener('error', showError);
+  if (source) source.addEventListener('error', showError);
+
+  if (wantsAutoplay) {
+    video.preload = 'auto';
+    if (video.readyState >= 1) {
+      attemptAutoplay();
+    } else {
+      video.addEventListener('loadedmetadata', attemptAutoplay, { once: true });
+    }
+  } else {
+    showPlayOverlay();
+  }
+})();
+</script>
 
 </body>
 </html>
