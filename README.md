@@ -34,24 +34,15 @@ must install v1.5.9 manually once. [Release notes →](RELEASE_NOTES.md)
 
 A 60-second cinematic introduction to N13 Download Manager for Windows and Android — from the first link to a queue under control.
 
+https://github.com/user-attachments/assets/c98fbf1c-5d37-4ca9-abf3-36fb394975b0
+
 <div align="center">
-
-<a href="https://sohayb-n13.github.io/n13-download/film.html">
-  <img src="assets/video/n13-film-thumbnail.jpg" alt="Watch the N13 Download Manager 60-second film" width="100%">
-</a>
-
-[**▶︎ Watch Film**](https://sohayb-n13.github.io/n13-download/film.html) &nbsp;·&nbsp; [**Download MP4**](assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4) <sub>(9.9 MB)</sub>
 
 <sub><b>60 seconds</b> · 1080p · English narration · Windows &amp; Android</sub>
 
+[**Download MP4**](assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4) <sub>(9.9 MB)</sub> &nbsp;·&nbsp; [Open standalone player](https://sohayb-n13.github.io/n13-download/film.html)
+
 </div>
-
-<details>
-<summary><b>Play inline on GitHub</b></summary>
-
-https://github.com/user-attachments/assets/c98fbf1c-5d37-4ca9-abf3-36fb394975b0
-
-</details>
 
 ## Why N13?
 
