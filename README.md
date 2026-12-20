@@ -26,33 +26,18 @@ installer-channel detection, clearer update logging, and the v1.5.8 download
 engine reliability and performance improvements. Existing v1.5.8 MSI users
 must install v1.5.9 manually once. [Release notes →](RELEASE_NOTES.md)
 
-[Download](#download) · [Screenshots](#screenshots) · [Features](#features) · [Android](#android) · [Documentation](#documentation) · [Contributing](#contributing)
+[Download](#download) · [Film](#film) · [Features](#features) · [Android](#android) · [Documentation](#documentation) · [Contributing](#contributing)
 
 </div>
 
-## Screenshots
+## Film
 
-| Windows desktop | Android |
-| --- | --- |
-| <img src="assets/screenshots/windows-v1.5.6-downloads.png" alt="Windows Downloads workspace in Crimson with summary cards, scheduled downloads and live transfer rows" width="600"><br><sub><b>Downloads</b> - Windows, Crimson theme</sub> | <img src="assets/screenshots/android/downloads-english.jpg" alt="Android Downloads screen in English with the Crimson theme" width="240"><br><sub><b>Downloads</b> - Android, Crimson theme</sub> |
-| <img src="assets/screenshots/windows-v1.5.6-batch.png" alt="Windows Batch download screen with URL list and Pattern scan tabs" width="600"><br><sub><b>Batch</b> - Windows, Crimson theme</sub> | <img src="assets/screenshots/android/batch-english.jpg" alt="Android Batch screen in English with URL list and pattern tabs" width="240"><br><sub><b>Batch</b> - Android</sub> |
-| <img src="assets/screenshots/windows-v1.5.6-history.png" alt="Windows History screen with completed and failed downloads, categories and row actions" width="600"><br><sub><b>History</b> - Windows, Crimson theme</sub> | <img src="assets/screenshots/android/history-english.jpg" alt="Android History screen in English" width="240"><br><sub><b>History</b> - Android</sub> |
+<video controls preload="metadata" width="100%">
+  <source src="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4" type="video/mp4">
+  <a href="assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4">Watch the 60-second N13 Download Manager film</a>
+</video>
 
-Windows screenshots are fresh 1440×900 captures of the v1.5.6 interface in the
-Crimson and Arctic themes with representative demo data. Android screenshots
-are real captures from the signed v1.2.0 build on a Redmi 8 running Android 10;
-they were cropped only to remove the system status and navigation bars.
-
-<details>
-<summary><b>More Windows views</b></summary>
-
-| Dashboard | Queue |
-| --- | --- |
-| <img src="assets/screenshots/windows-v1.5.6-dashboard.png" alt="Windows Dashboard with download, live speed and network, storage, current downloads and recent activity" width="420"> | <img src="assets/screenshots/windows-v1.5.6-queue.png" alt="Windows Queue with running downloads, a priority-ordered waiting list and resource suggestions" width="420"> |
-| Downloads — Arctic light | Settings |
-| <img src="assets/screenshots/windows-v1.5.6-downloads-light.png" alt="Windows Downloads workspace in the Arctic light theme" width="420"> | <img src="assets/screenshots/windows-v1.5.6-settings.png" alt="Windows Settings showing the eight Obsidian, Crimson, Midnight, Evergreen, Noir, Titanium, Arctic and Ivory themes" width="420"> |
-
-</details>
+**[▶ Watch the 60-second N13 Download Manager film](assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4)** · 1080p · 60 seconds
 
 ## Why N13?
 
