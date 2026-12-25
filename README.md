@@ -27,19 +27,19 @@ manage large queues, and keep downloads organized — without an account or clou
 
 ## Preview
 
-A two-minute cinematic introduction to N13 Download Manager for Windows and Android.
+A 60-second cinematic introduction to N13 Download Manager for Windows and Android.
 
 <div align="center">
 
 <a href="https://sohayb-n13.github.io/n13-download/film.html?play=1">
-  <img src="assets/video/n13-film-120s-thumbnail.jpg" alt="Watch the N13 Download Manager two-minute film" width="100%">
+  <img src="assets/video/n13-film-thumbnail.jpg" alt="Play the N13 Download Manager 60-second film" width="100%">
 </a>
 
-[**▶︎ Watch the film**](https://sohayb-n13.github.io/n13-download/film.html?play=1) &nbsp;·&nbsp; [**Download 720p MP4**](assets/video/N13_Download_Manager_Cinematic_120s_English_720p_h264.mp4) <sub>(13.4 MB)</sub>
+[**▶︎ Play Film**](https://sohayb-n13.github.io/n13-download/film.html?play=1) &nbsp;·&nbsp; [**Download MP4**](assets/video/N13_Download_Manager_Cinematic_60s_English_720p_h264.mp4) <sub>(11.3 MB)</sub>
 
-<sub><b>2 minutes</b> · 1080p master · 720p web · English voice-over &amp; captions · Windows &amp; Android</sub>
+<sub><b>60 seconds</b> · 1080p · English narration · Windows &amp; Android</sub>
 
-<sub>[1080p master](assets/video/N13_Download_Manager_Cinematic_120s_English_1080p.mp4) · [English script](assets/video/N13_Download_Manager_Cinematic_120s_English_Script.md)</sub>
+<sub>[1080p master](assets/video/N13_Download_Manager_Cinematic_60s_English_1080p.mp4)</sub>
 
 </div>
 
