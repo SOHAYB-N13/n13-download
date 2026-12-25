@@ -121,6 +121,7 @@ class LegacyDownloadRunner:
         status_callback: Optional[Callable[[str], None]] = None,
         path_callback: Optional[Callable[[str], None]] = None,
         smart_callback: Optional[Callable[[str], None]] = None,
+        boost_callback: Optional[Callable[[dict], None]] = None,
     ) -> bool:
         """Execute one download. Returns True on success."""
         if control is not None and control.cancelled:
@@ -172,6 +173,13 @@ class LegacyDownloadRunner:
                 except Exception:
                     pass
 
+        def _on_boost(status: dict) -> None:
+            if boost_callback is not None:
+                try:
+                    boost_callback(status)
+                except Exception:
+                    pass
+
         try:
             ok = bool(
                 controller.download_file(
@@ -185,6 +193,8 @@ class LegacyDownloadRunner:
                     status_callback=_on_status,
                     path_callback=_on_path,
                     smart_callback=_on_smart,
+                    boost_mode=getattr(request, "boost_mode", ""),
+                    boost_callback=_on_boost,
                 )
             )
             if not ok and controller.last_error:

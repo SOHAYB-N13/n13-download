@@ -119,6 +119,14 @@ _settingsDef() {
       ],
     },
     {
+      id: "boost", group: "connection", icon: "wifi", title: st("boost", "Multi-Internet Boost"),
+      fields: [
+        { key: "boost_auto", label: "Automatic Multi-Internet Boost", hint: "Combine two internet connections automatically for new downloads. Off by default.", type: "toggle" },
+        { key: "_boost_warning", label: "Mobile data warning", hint: "Combining connections can increase data use. Metered or mobile connections are excluded from automatic Boost unless you allow them.", type: "boostinfo", wide: true },
+        { key: "boost_allow_metered", label: "Include metered connections in automatic Boost", hint: "May use mobile data and incur charges. Manual Boost choices are separate.", type: "toggle" },
+      ],
+    },
+    {
       id: "reliability", group: "connection", icon: "retry", title: st("reliability", "Reliability"),
       fields: [
         { key: "max_retries", label: "Retry attempts", hint: "Times a failed segment is retried", type: "range", min: 0, max: 20 },
@@ -206,7 +214,17 @@ async _buildSettings() {
     const bps = s[k] || 0;
     speedMbps[k] = bps > 0 ? +(bps / 1048576).toFixed(1) : 0;
   });
-  const ctx = { speedMbps };
+  // Live connection list for the Boost section (best effort; a missing bridge
+  // simply renders the static mobile-data warning).
+  let boostInfo = null;
+  try {
+    if (typeof API.getBoostAvailability === "function") {
+      boostInfo = await API.getBoostAvailability();
+    }
+  } catch (e) {
+    boostInfo = null;
+  }
+  const ctx = { speedMbps, boostInfo };
 
   const sections = this._settingsDef();
   const groups = this._settingsGroups();
@@ -482,6 +500,23 @@ _fieldHtml(f, s, ctx) {
       <div class="rules-actions">
         <button class="btn btn-ghost btn-sm" id="btnRuleAdd">${Utils.icon("plus", 13)} ${I18N.t("rules.add_rule", "Add rule")}</button>
         <button class="btn btn-ghost btn-sm" id="btnRuleTest">${Utils.icon("search", 13)} ${I18N.t("rules.test_rule", "Test rule")}</button>
+      </div>`;
+  } else if (f.type === "boostinfo") {
+    const info = ctx.boostInfo || {};
+    const conns = Array.isArray(info.connections) ? info.connections : [];
+    const chips = conns.slice(0, 4).map((c) => {
+      const metered = c.metered ? `<span class="boost-chip-metered">${I18N.t("set.boost_metered_note", "May use mobile data")}</span>` : "";
+      return `<span class="boost-chip${c.metered ? " is-metered" : ""}">${Utils.icon(c.kind === "wifi" ? "wifi" : "bolt", 12)}<span>${Utils.escapeHtml(String(c.name || ""))}</span>${metered}</span>`;
+    }).join("");
+    const detected = conns.length >= 2
+      ? `<div class="boost-detected">${chips}</div>`
+      : `<div class="boost-detected empty">${Utils.icon("info", 13)}<span>${I18N.t("set.boost_detected_none", "No two eligible internet connections are currently available.")}</span></div>`;
+    ctl = `<div class="boost-panel">
+        <div class="boost-alert" role="note">
+          <span class="boost-alert-ico">${Utils.icon("alert", 16)}</span>
+          <div class="boost-alert-text">${I18N.t("set.boost_warning.hint", "Combining connections can increase data use. Metered or mobile connections are excluded from automatic Boost unless you allow them.")}</div>
+        </div>
+        ${detected}
       </div>`;
   } else if (f.type === "update") {
     ctl = `<div class="update-panel" id="updatePanel">

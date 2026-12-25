@@ -22,6 +22,7 @@ end are mutated and serialised under the part lock).
 from __future__ import annotations
 
 import collections
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -47,6 +48,15 @@ def _sock_shutdown(response) -> bool:
                 sock.shutdown(2)  # SHUT_RDWR
             except OSError:
                 pass
+            if sys.platform == "win32":
+                # Winsock shutdown() from another thread does not wake a
+                # thread already blocked in synchronous recv(); closing the
+                # socket does.  The owning reader handles the resulting error
+                # through its normal retry path.
+                try:
+                    sock.close()
+                except OSError:
+                    pass
             return True
     except Exception:
         pass
@@ -350,6 +360,8 @@ class PartCoordinator:
         shed_enabled: bool = True,
         max_sheds_per_part: int = 4,
         shed_cooldown_s: float = 20.0,
+        slow_min_age_s: float = 2.5,
+        abort_silent_single: bool = False,
     ) -> Dict[str, int]:
         """Detect stalled / far-too-slow connections and abort them.
 
@@ -407,7 +419,11 @@ class PartCoordinator:
                         and (t - attempt_snapshots[id(other)][2]) <= 1.5
                         for other in now_peers
                     )
-                    if peers_receiving or (len(now_peers) == 1 and bytes_n > 0):
+                    if (
+                        peers_receiving
+                        or (len(now_peers) == 1 and bytes_n > 0)
+                        or abort_silent_single
+                    ):
                         if attempt.abort("stall"):
                             counts["stall"] += 1
                         continue
@@ -441,7 +457,7 @@ class PartCoordinator:
                 if not peer_recent:
                     continue
                 on_net = t - started
-                if on_net < 2.5:
+                if on_net < max(0.0, float(slow_min_age_s)):
                     continue
                 speed = recent_speeds[id(attempt)]
                 if speed <= 0.0:

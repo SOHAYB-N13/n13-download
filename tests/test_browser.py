@@ -83,6 +83,17 @@ class LiveServerTest(unittest.TestCase):
         finally:
             srv.stop()
 
+    def test_unauthorized_post_drains_body_before_401(self):
+        srv, _received = self._server()
+        try:
+            payload = {"urls": [], "padding": "x" * 32768}
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                self._post("/download_many", payload, token=False)
+            self.assertEqual(ctx.exception.code, 401)
+            self.assertEqual(json.loads(ctx.exception.read()), {"error": "Unauthorized"})
+        finally:
+            srv.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

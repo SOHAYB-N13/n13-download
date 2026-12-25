@@ -1,3 +1,104 @@
+## v1.6.0 - Multi-Internet Boost, modular engine and hardening
+
+**Released.** Version 1.6.0 is the current Windows release. The repository
+download links, sizes and checksums now point to the published v1.6.0 release.
+Fresh install, launch, controlled download, settings/history persistence,
+uninstall/reinstall and upgrade from v1.5.9 were verified for both the EXE and
+MSI per-user installation channels in a clean isolated Windows test account.
+
+### Multi-Internet Boost
+
+- **Manual per-download Boost:** when two eligible independent network paths
+  are available, N13 can offer to combine them for a new download. The choice is
+  stored with the task so retries and restarts do not ask again. Boost combines
+  at most two paths and does not promise a faster download; actual throughput
+  depends on the server, the links and network conditions.
+- **Optional automatic Boost:** a new Settings option enables Boost
+  automatically for eligible new downloads. It is **disabled by default**.
+- **Metered and mobile safeguards:** metered or mobile paths are excluded from
+  automatic Boost unless explicitly allowed in Settings. When a metered path
+  is detected, the manual Boost prompt includes a mobile-data warning.
+  RNDIS/USB-tethering and mobile-kind adapters with
+  an "Unrestricted" OS cost are treated conservatively as possibly metered
+  when the metered status cannot be confirmed.
+- **Path verification and fallback:** N13 checks per-interface DNS, route and
+  TCP reachability, removes duplicate or unusable paths, and binds sockets to
+  the selected path without changing Windows routes, metrics, DNS or any other
+  system networking configuration. If one path fails or stalls, remaining
+  ranges continue on the other; if Boost cannot be prepared or verified—or the
+  server lacks the required range support—the download falls back to the
+  standard connection path.
+- **Proxy, VPN and virtual-adapter handling:** a configured proxy disables
+  Boost. Boost excludes adapters identified as virtual, VPN or tunnel
+  interfaces and fails closed when an active VPN/tunnel adapter is detected so
+  it cannot bypass the VPN. This adapter detection is heuristic and is not a
+  universal VPN-detection system.
+- **IPv4 and IPv6 path binding:** bound path sessions use the matching address
+  family and interface index, including Windows `IPV6_UNICAST_IF` for IPv6,
+  and invalidate path sessions when configuration changes.
+
+### Download engine architecture and hardening
+
+- **Modular engine with backward-compatible imports:** `core/download.py` is
+  now a compatibility facade over responsibility-based modules under
+  `core/download_engine/` (controller, transfers, single-stream, resume,
+  integrity, response, retry, network, reporting, constants and types). The
+  historical public `core.download` import surface and controller signatures
+  remain compatible.
+- **Redirect and cookie security:** private-address blocking is re-checked on
+  every redirect hop. User-configured raw cookie headers and authentication are
+  preserved only for same-origin hops and are not forwarded to unrelated
+  redirect destinations or bound path sessions.
+- **Session and path cache safety:** path caches fingerprint relevant
+  configuration, reject ineligible/VPN paths and invalidate on configuration
+  changes. Pooled path sessions are closed with the session manager.
+- **Loopback relay reliability:** the authenticated local browser relay drains
+  bounded POST request bodies before early error responses, preventing Windows
+  socket resets from hiding `401 Unauthorized` responses from clients.
+- **Lifecycle reliability:** pause, resume, cancel, retry, shutdown and restart
+  preserve resumable state; restarted paused or queued tasks do not start
+  unexpectedly, and stale runtime Boost status is cleared when a task is
+  retried. Windows cancellation also wakes blocked socket reads more reliably.
+- **Scheduler and project gates:** restored tasks respect
+  `resume_on_startup=False`, and project scheduling gates only start queued
+  work when the gate actually opens.
+- **Compatibility:** existing settings, task databases and the published v1.5.9
+  installation channels remain compatible. The task database gains an additive
+  schema v6 column for per-download Boost choice; legacy rows default to normal
+  downloads.
+- **Localization:** the new Boost UI strings are present in all 62 Windows
+  locales (1,142 keys per locale).
+
+### Validation status
+
+- Full Python suite: **1,797 passed, 2 skipped, 80 subtests passed** (445.28 s,
+  exit 0). The skips are the en-US source catalog test and a read-only route
+  test that requires two eligible physical adapters on the test host.
+- JavaScript frontend/extension suite: **401 passed, 0 failed, 17 suites**.
+- Windows localization: **62/62 locales complete, 1,142 keys each**.
+- Real installer acceptance in a clean isolated standard Windows user profile:
+  **375/375 checks passed** for EXE and MSI independently, covering fresh
+  install, launch, version reporting (`1.6.0`), controlled local HTTP download
+  with exact SHA-256, settings/database/history persistence across restart,
+  uninstall and reinstall, upgrade from the published v1.5.9 EXE and MSI,
+  settings/history/download preservation, registrations, shortcuts, and orphan
+  process checks. Acceptance covered the default per-user scope; the EXE's
+  optional all-users mode was not separately tested.
+- Packaged application smoke tests passed for the final official build:
+  startup, controlled download with exact SHA-256, database completion, graceful
+  shutdown, and packaged updater version reporting.
+
+### Install
+
+- **EXE - `N13-Download-Manager-Setup.exe`, 26,386,509 bytes**
+  - SHA-256: `1f576144e64590c722d8cb9e437ee4622d55a70620bcf87a2bc6a57a65978d24`
+- **MSI - `N13-Download-Manager-Setup.msi`, 27,140,872 bytes**
+  - SHA-256: `86c644839518c1ef0ad8b94a69b65cbdd958792e0cb65aecb9d636d31cdd52f5`
+- Per-file checksum files (`N13-Download-Manager-Setup.exe.sha256.txt` and
+  `N13-Download-Manager-Setup.msi.sha256.txt`) and `SHA256SUMS.txt` are attached
+  to the release.
+- Previous release: [v1.5.9](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.9).
+
 ## v1.5.9 - MSI automatic-update fix
 
 

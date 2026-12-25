@@ -86,6 +86,7 @@ _TASK_COLUMNS = (
     "schedule_end",
     "shutdown_when_done",
     "resolved_path",
+    "boost_mode",
 )
 
 _INSERT_TASK_SQL = "INSERT INTO tasks ({cols}) VALUES ({marks}) ON CONFLICT(id) DO UPDATE SET {sets}".format(
@@ -201,6 +202,8 @@ class TaskStore:
             # task owns instead of ``directory/filename``, which may differ
             # once ``unique_filepath`` appended " (1)".
             str(task.get("resolved_path") or ""),
+            # Per-download Multi-Internet Boost consent (empty = legacy/off).
+            str(task.get("boost_mode") or ""),
         )
 
     # ------------------------------------------------------------------ #

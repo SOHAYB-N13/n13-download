@@ -33,7 +33,8 @@ from typing import List, Sequence
 # 3 = scheduled_downloads (per-task one-shot scheduling)
 # 4 = per-task daily window + shutdown request
 # 5 = tasks.resolved_path (exact destination for temp-file ownership)
-SCHEMA_VERSION = 5
+# 6 = tasks.boost_mode (per-download Multi-Internet Boost consent)
+SCHEMA_VERSION = 6
 
 # --------------------------------------------------------------------------- #
 # Identity of the implicit project
@@ -292,6 +293,19 @@ def _migrate_to_5(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_to_6(conn: sqlite3.Connection) -> None:
+    """Persist the per-download Multi-Internet Boost choice.
+
+    Empty default preserves the behaviour of every legacy row (automatic Boost
+    is off by default, so restored tasks use the normal download path).  A
+    non-empty value on a task surviving pause/retry/restart ensures the prompt
+    is never repeated for the same download.
+    """
+    add_column_if_missing(
+        conn, "tasks", "boost_mode", "boost_mode TEXT NOT NULL DEFAULT ''"
+    )
+
+
 # Ordered, append-only.  Each entry is ``(version, description, callable)``.
 MIGRATIONS: Sequence[tuple] = (
     (1, "baseline: tasks, history, queue_order", _migrate_to_1),
@@ -299,4 +313,5 @@ MIGRATIONS: Sequence[tuple] = (
     (3, "persisted one-shot scheduled downloads", _migrate_to_3),
     (4, "per-task schedule window and shutdown request", _migrate_to_4),
     (5, "persist the resolved destination path", _migrate_to_5),
+    (6, "persist per-download Multi-Internet Boost choice", _migrate_to_6),
 )

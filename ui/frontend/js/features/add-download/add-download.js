@@ -445,14 +445,56 @@ const AddDownload = {
     return { ok: true, error: "", start: startTime, end: endTime };
   },
 
+  /**
+   * Decide the Multi-Internet Boost choice for ONE new download.
+   *
+   * - Automatic Boost enabled -> "auto" with no prompt.
+   * - Two eligible connections and automatic Boost off -> ask exactly once
+   *   with "Use both connections" / "Download normally".
+   * - Anything else (one connection, proxy, unavailable) -> no prompt, normal.
+   */
+  async _boostModeForNewDownload(app, url) {
+    const settings = (app && app.state && app.state.settings) || {};
+    if (settings.boost_auto) return "auto";
+    if (typeof API.getBoostAvailability !== "function") return "normal";
+    let info = null;
+    try {
+      info = await API.getBoostAvailability(url);
+    } catch (e) {
+      info = null;
+    }
+    if (info && info.auto) return "auto";
+    if (
+      info && info.available && Number(info.connection_count || (info.connections || []).length) >= 2 &&
+      typeof Components !== "undefined" && typeof Components.boostPrompt === "function"
+    ) {
+      const choice = await Components.boostPrompt({
+        meteredAvailable: !!info.metered_available,
+      });
+      return choice === "boost" ? "boost" : "normal";
+    }
+    return "normal";
+  },
+
   async resolveConflict(app, url, directory, name, checksum, autostart, category, projectId, schedule = {}, shutdownWhenDone = false, size = 0, contentType = "") {
     const policy = (app.state.settings && app.state.settings.duplicate_policy) || "ask";
     // One place that knows the positional shape of `add_download`, so adding a
     // parameter to the bridge never means editing seven call sites again.
-    const add = (allowDuplicate = false, conflict = "") =>
-      API.addDownload(url, directory, name, checksum, autostart, category,
+    // The Boost prompt is resolved lazily right before the first actual add,
+    // so cancelling a duplicate-conflict dialog never asks about Boost.
+    let boostMode;
+    const ensureBoostMode = async () => {
+      if (boostMode === undefined) {
+        boostMode = await this._boostModeForNewDownload(app, url);
+      }
+      return boostMode;
+    };
+    const add = async (allowDuplicate = false, conflict = "") => {
+      const mode = await ensureBoostMode();
+      return API.addDownload(url, directory, name, checksum, autostart, category,
         allowDuplicate, conflict, Math.max(0, Math.round(size || 0)), contentType || "", projectId || "",
-        schedule.start || "", schedule.end || "", !!shutdownWhenDone);
+        schedule.start || "", schedule.end || "", !!shutdownWhenDone, mode);
+    };
     let conflict = null;
     try { conflict = await API.checkDuplicate(url, directory, name); } catch (e) {}
     const hasConflict = conflict && (conflict.reason || conflict.has_active);

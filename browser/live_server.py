@@ -177,6 +177,21 @@ class LiveServer:
                 self.end_headers()
 
             def do_POST(self):
+                try:
+                    length = int(self.headers.get("Content-Length", 0))
+                except ValueError:
+                    length = 0
+                # Consume bounded request bodies before any early response.
+                # Otherwise Windows can reset the socket while the client is
+                # still sending/reading (e.g. an unauthorized POST loses its
+                # 401 response with ConnectionAbortedError).
+                raw = b""
+                if 0 < length <= _MAX_BODY_BYTES:
+                    try:
+                        raw = self.rfile.read(length)
+                    except OSError:
+                        raw = b""
+
                 if not server._authorized(self):
                     server._send_json(
                         self, HTTPStatus.UNAUTHORIZED, {"error": "Unauthorized"}
@@ -190,10 +205,6 @@ class LiveServer:
                     self.end_headers()
                     return
 
-                try:
-                    length = int(self.headers.get("Content-Length", 0))
-                except ValueError:
-                    length = 0
                 if length <= 0 or length > _MAX_BODY_BYTES:
                     server._send_json(
                         self, HTTPStatus.BAD_REQUEST, {"error": "Invalid request size"}
@@ -201,7 +212,6 @@ class LiveServer:
                     return
 
                 try:
-                    raw = self.rfile.read(length)
                     if len(raw) != length:
                         server._send_json(
                             self,

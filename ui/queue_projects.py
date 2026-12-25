@@ -106,10 +106,17 @@ class ProjectAdmissionMixin:
         deadlock shape the queue was refactored to remove.
         """
         with self._lock:
-            self._project_gates = {
+            new_gates = {
                 str(pid): ProjectGate.coerce(gate) for pid, gate in (gates or {}).items()
             }
-        self._start_next()
+            changed = new_gates != self._project_gates
+            self._project_gates = new_gates
+        # The scheduler pushes the same snapshot on its startup tick and every
+        # 15 s.  Only a real gate change may start waiting work; otherwise an
+        # unchanged tick would auto-start restored tasks whose resume_on_startup
+        # is deliberately off.
+        if changed:
+            self._start_next()
 
     # ------------------------------------------------------------------
     # Admission

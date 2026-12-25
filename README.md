@@ -9,17 +9,17 @@
 A local-first download manager for **Windows and Android**. Resume interrupted transfers,
 manage large queues, and keep downloads organized — without an account or cloud service.
 
-[![Windows 1.5.9](https://img.shields.io/badge/Windows-1.5.9-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.9)
+[![Windows 1.6.0](https://img.shields.io/badge/Windows-1.6.0-2563eb?style=flat-square&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.6.0)
 [![Android 1.2.0](https://img.shields.io/badge/Android-1.2.0-16a34a?style=flat-square&logo=android&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0)
 [![MIT License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
 
-[![Download for Windows — EXE](https://img.shields.io/badge/Download%20for%20Windows-EXE-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.9/N13-Download-Manager-Setup.exe)
-[![Windows MSI installer](https://img.shields.io/badge/Windows-MSI-0f766e?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.9/N13-Download-Manager-Setup.msi)
+[![Download for Windows — EXE](https://img.shields.io/badge/Download%20for%20Windows-EXE-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.6.0/N13-Download-Manager-Setup.exe)
+[![Windows MSI installer](https://img.shields.io/badge/Windows-MSI-0f766e?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.6.0/N13-Download-Manager-Setup.msi)
 [![Download for Android](https://img.shields.io/badge/Download%20for%20Android-APK-16a34a?style=for-the-badge&logo=android&logoColor=white)](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk)
 
 <sub>Windows x64 · Android · MIT License</sub>
 
-**Windows v1.5.9** and **Android v1.2.0** are the currently published releases. **v1.6.0 is upcoming and unreleased:** no v1.6.0 download is available, and installer acceptance is still pending. [Release notes →](RELEASE_NOTES.md)
+**Windows v1.6.0** and **Android v1.2.0** are the currently published releases. [Release notes →](RELEASE_NOTES.md)
 
 [Preview](#preview) · [What's new](#whats-new-in-160) · [Features](#key-features) · [Downloads](#downloads) · [Quick start](#quick-start) · [Documentation](#documentation)
 
@@ -45,7 +45,7 @@ A 60-second cinematic introduction to N13 Download Manager for Windows and Andro
 
 ## What's new in 1.6.0
 
-**Upcoming and unreleased.** Version 1.6.0 is in release-candidate preparation; the downloads in this README remain the published **v1.5.9** and **v1.2.0** releases. Installation, upgrade, and uninstall acceptance is still pending.
+**Released for Windows.** Version 1.6.0 is the current Windows release; Android remains at v1.2.0. Both EXE and MSI channels passed fresh-install, uninstall/reinstall, and v1.5.9-upgrade acceptance on an isolated Windows user profile.
 
 - **Multi-Internet Boost (Windows-only):** optionally combine up to two eligible independent network paths, with manual per-download selection and an optional automatic mode (disabled by default).
 - **Modular Windows engine:** the download engine is split into responsibility-based modules under `core/download_engine/`, while `core.download` remains a backward-compatible facade for existing imports and controller signatures.
@@ -59,7 +59,7 @@ N13 is built for downloads that do not go perfectly on the first try. Both apps 
 ### Windows desktop
 
 - **Resilient download engine.** Probe files before starting, use Smart adaptive connections or manual control up to 64 connections, resume with HTTP ranges, back off safely on errors, and respect server `429` / `Retry-After` cooldowns. Finished files are checked by size and optional MD5 or SHA-256 before publication.
-- **Multi-Internet Boost (upcoming in 1.6.0).** When two eligible independent paths are available, choose Boost for one download or enable optional automatic Boost in Settings (disabled by default). Metered/mobile connections are withheld from automatic Boost unless explicitly allowed, and manual prompts include a mobile-data warning when a metered path is detected. Boost verifies per-interface DNS, route, and TCP reachability without changing Windows routes, metrics, or DNS; it falls back to a standard connection when unusable, and is disabled by configured proxies or active VPN/tunnel adapters.
+- **Multi-Internet Boost.** When two eligible independent paths are available, choose Boost for one download or enable optional automatic Boost in Settings (disabled by default). Metered/mobile connections are withheld from automatic Boost unless explicitly allowed, and manual prompts include a mobile-data warning when a metered path is detected. Boost verifies per-interface DNS, route, and TCP reachability without changing Windows routes, metrics, or DNS; it falls back to a standard connection when unusable, and is disabled by configured proxies or active VPN/tunnel adapters.
 - **Queue and bandwidth.** Persistent priority queue with custom ordering, pause everything / pause queue / per-download controls, global and per-download speed limits, and a night-time cap for scheduled transfers. Queue state and interrupted work recover after restart.
 - **Organization and automation.** Groups with their own folder, concurrency limit, schedule window, and completion action; automatic categories and rules; weekly scheduler; batch downloads from text/CSV/JSON lists, numbered patterns, and regex scans; optional clipboard monitoring, auto-shutdown, and update checks with SHA-256 verification.
 - **Browser integration.** Chrome extension actions for links, pages, and selected links; a `dldm://` handler and token-protected loopback relay deliver links to the running instance; extension installation and repair are built into the app.
@@ -74,11 +74,11 @@ N13 is built for downloads that do not go perfectly on the first try. Both apps 
 
 ## Downloads
 
-The currently published releases are **Windows v1.5.9** and **Android v1.2.0**. **v1.6.0 is unreleased** and not available for download.
+The currently published releases are **Windows v1.6.0** and **Android v1.2.0**.
 
 | Platform | Published release | Download |
 | --- | --- | --- |
-| Windows | [v1.5.9](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.5.9) | [**Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.9/N13-Download-Manager-Setup.exe) (26.3 MB, recommended) · [**Setup.msi**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.9/N13-Download-Manager-Setup.msi) (27.0 MB) |
+| Windows | [v1.6.0](https://github.com/SOHAYB-N13/n13-download/releases/tag/v1.6.0) | [**Setup.exe**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.6.0/N13-Download-Manager-Setup.exe) (26.4 MB, recommended) · [**Setup.msi**](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.6.0/N13-Download-Manager-Setup.msi) (27.1 MB) |
 | Android | [v1.2.0](https://github.com/SOHAYB-N13/n13-download/releases/tag/android-v1.2.0) (versionCode 9) | [**N13-Download-Manager-Android-v1.2.0-release.apk**](https://github.com/SOHAYB-N13/n13-download/releases/download/android-v1.2.0/N13-Download-Manager-Android-v1.2.0-release.apk) (3.6 MB) |
 
 For ordinary Windows users, **Setup.exe** is the recommended installer: per-user by default, with an optional all-users mode. The MSI is the alternative per-user x64 package for managed deployments. Install only one format at a time; both preserve `%LOCALAPPDATA%\N13`, and switching formats requires uninstalling the first. See [Packaging and installation](PACKAGING.md#msi-installer) for MSI details.
@@ -89,13 +89,13 @@ For ordinary Windows users, **Setup.exe** is the recommended installer: per-user
 **Windows installer**
 
 ```text
-27c66b3c11c86ee46a5ae3c27a0096b973585dc613f495c8f28421bca7aaa80f  N13-Download-Manager-Setup.exe
-3b0dc2f4cd5e056a2d7652de47189441c4d19f32f145766056c0ed73e3dc4f38  N13-Download-Manager-Setup.msi
+1f576144e64590c722d8cb9e437ee4622d55a70620bcf87a2bc6a57a65978d24  N13-Download-Manager-Setup.exe
+86c644839518c1ef0ad8b94a69b65cbdd958792e0cb65aecb9d636d31cdd52f5  N13-Download-Manager-Setup.msi
 ```
 
-Per-file checksum files are also published as
-[`N13-Download-Manager-Setup.exe.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.9/N13-Download-Manager-Setup.exe.sha256.txt)
-and [`N13-Download-Manager-Setup.msi.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.5.9/N13-Download-Manager-Setup.msi.sha256.txt).
+Per-file checksum files and [`SHA256SUMS.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.6.0/SHA256SUMS.txt) are also published as
+[`N13-Download-Manager-Setup.exe.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.6.0/N13-Download-Manager-Setup.exe.sha256.txt)
+and [`N13-Download-Manager-Setup.msi.sha256.txt`](https://github.com/SOHAYB-N13/n13-download/releases/download/v1.6.0/N13-Download-Manager-Setup.msi.sha256.txt).
 
 **Android APK**
 

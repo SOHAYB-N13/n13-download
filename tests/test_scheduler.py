@@ -7,6 +7,7 @@ import unittest
 from datetime import datetime, time as dtime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -121,14 +122,13 @@ class SchedulerTest(unittest.TestCase):
         self.cfg.night_speed_limit_bps = 512 * 1024
         self.cfg.night_start_time = "23:00"
         self.cfg.night_end_time = "07:00"
-        # Inject "now" inside the night window by monkey-patching the helper.
-        from core import scheduler as mod
-        mod._now_time = lambda: dtime(2, 0)
-        self.s._tick()
+        # Inject "now" inside the night window without leaking the patch.
+        with patch("core.scheduler._now_time", return_value=dtime(2, 0)):
+            self.s._tick()
         self.assertEqual(self.speeds[-1], 512 * 1024)
         # Outside the window: configured speed restored.
-        mod._now_time = lambda: dtime(12, 0)
-        self.s._tick()
+        with patch("core.scheduler._now_time", return_value=dtime(12, 0)):
+            self.s._tick()
         self.assertEqual(self.speeds[-1], 0)
 
     def test_start_stop_thread(self):

@@ -44,6 +44,40 @@
 .set-saved.show { opacity: 1; transform: translateY(0); }
 
 .set-body { padding: 6px 20px 14px; }
+
+/* Multi-Internet Boost section */
+.boost-panel { display: flex; flex-direction: column; gap: 9px; width: 100%; }
+.boost-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
+  background: color-mix(in srgb, var(--warning-soft) 72%, transparent);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.boost-alert-ico { display: inline-flex; color: var(--warning); flex: none; margin-top: 1px; }
+.boost-alert-ico .ico { width: 16px; height: 16px; }
+.boost-detected { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 11.5px; color: var(--text-3); }
+.boost-detected.empty .ico { width: 13px; height: 13px; flex: none; }
+.boost-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 560;
+}
+.boost-chip .ico { width: 12px; height: 12px; color: var(--accent-text); }
+.boost-chip.is-metered { border-color: color-mix(in srgb, var(--warning) 34%, transparent); background: var(--warning-soft); }
+.boost-chip-metered { color: var(--warning); font-size: 10.5px; font-weight: 600; margin-inline-start: 2px; }
 .set-row {
   display: flex;
   align-items: center;

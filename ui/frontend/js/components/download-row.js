@@ -92,6 +92,45 @@ const DownloadRowUI = {
     return `<span class="dl-cap" title="${I18N.t("dlg.speed_limit", "Per-download speed limit")}">${Utils.icon("gauge", 10)}${Utils.formatSpeed(bps)}</span>`;
   },
 
+  /**
+   * Unobtrusive Multi-Internet Boost status for one row.
+   *
+   * Ordinary downloads have no boost_status and render nothing, keeping their
+   * DOM/text identical to before.  Active boosts show the combined speed;
+   * per-connection names/speeds and failure state live in the title/aria-label.
+   */
+  _boostHtml(task) {
+    const b = task && task.boost_status;
+    if (!b || typeof b !== "object") return "";
+    if (b.state === undefined && b.active === undefined && !Array.isArray(b.connections)) {
+      return "";
+    }
+    const conns = Array.isArray(b.connections) ? b.connections : [];
+    const state = String(b.state || (b.active ? "active" : "fallback"));
+    const combined = Number(b.combined_speed_bps || 0);
+    const activePaths = conns.filter((c) => c && c.state !== "failed");
+    let text;
+    if (state === "fallback") {
+      text = I18N.t("boost.row_fallback", "Boost unavailable · standard connection");
+    } else if (state === "continuing_on_one" || (conns.length > 1 && activePaths.length === 1)) {
+      const only = activePaths[0] || conns[0] || {};
+      text = I18N.fmt(
+        "boost.row_continuing",
+        { name: only.name || "", speed: Utils.formatSpeed(only.speed_bps || combined) },
+        "Boost · continuing on {name} · {speed}",
+      );
+    } else {
+      text = I18N.fmt("boost.row_active", { speed: Utils.formatSpeed(combined) }, "Boost · {speed}");
+    }
+    const details = conns.map((c) => {
+      const name = c && c.name ? c.name : "";
+      const speed = Utils.formatSpeed((c && c.speed_bps) || 0);
+      return I18N.fmt("boost.tip_path", { name, speed }, "{name}: {speed}");
+    }).join(" · ");
+    const title = details || text;
+    return `<span class="dl-boost" data-state="${Utils.escapeHtml(state)}" title="${Utils.escapeHtml(title)}" aria-label="${Utils.escapeHtml(title)}">${Utils.icon("bolt", 11)}<span class="dl-boost-text">${Utils.escapeHtml(text)}</span></span>`;
+  },
+
   renderRow(task, cb, elapsedMs = 0) {
     const name = Utils.fileName(task);
     const pct = task.total > 0 ? Utils.clamp((task.completed / task.total) * 100, 0, 100) : 0;
@@ -120,7 +159,7 @@ const DownloadRowUI = {
       <div class="dl-ico" data-type="${Utils.fileType(name)}">${Utils.fileIcon(name, 20)}</div>
       <div class="dl-main">
         <div class="dl-name" title="${Utils.escapeHtml(name)}">${Utils.escapeHtml(name)}</div>
-        <div class="dl-sub" title="${Utils.escapeHtml(task.url)}">${Utils.escapeHtml(Utils.hostOf(task.url))}<span class="dl-smart">${task.smart_status ? I18N.fmt("fmt.smart_connections", { status: task.smart_status }) : ""}</span></div>
+        <div class="dl-sub" title="${Utils.escapeHtml(task.url)}">${Utils.escapeHtml(Utils.hostOf(task.url))}<span class="dl-smart">${task.smart_status ? I18N.fmt("fmt.smart_connections", { status: task.smart_status }) : ""}</span>${this._boostHtml(task)}</div>
       </div>
       <div class="dl-progress">
         <div class="dl-bar-row">
@@ -239,6 +278,18 @@ const DownloadRowUI = {
 
     const smartEl = row.querySelector(".dl-smart");
     if (smartEl) smartEl.textContent = task.smart_status ? I18N.fmt("fmt.smart_connections", { status: task.smart_status }) : "";
+
+    const boostHtml = this._boostHtml(task);
+    const boostEl = row.querySelector(".dl-boost");
+    if (boostHtml) {
+      if (boostEl) boostEl.outerHTML = boostHtml;
+      else {
+        const sub = row.querySelector(".dl-sub");
+        if (sub) sub.insertAdjacentHTML("beforeend", boostHtml);
+      }
+    } else if (boostEl) {
+      boostEl.remove();
+    }
 
     if (stateChanged) {
       const status = row.querySelector(".dl-status");

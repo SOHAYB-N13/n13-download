@@ -26,6 +26,7 @@ const Components = {
 
   // Dialogs (components/dialogs.js)
   confirm: (...a) => DialogsUI.confirm(...a),
+  boostPrompt: (...a) => DialogsUI.boostPrompt(...a),
   linkPrompt: (...a) => DialogsUI.linkPrompt(...a),
   conflictPrompt: (...a) => DialogsUI.conflictPrompt(...a),
   renameDialog: (...a) => DialogsUI.renameDialog(...a),

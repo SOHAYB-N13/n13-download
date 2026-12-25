@@ -132,6 +132,17 @@ class AppConfig:
     # as much as a network one.  Never allowed below smart_max_connections.
     max_total_connections: int = 32
 
+    # --- Multi-Internet Boost ----------------------------------------------
+    # Off by default.  When off, a new download still asks once whether to
+    # combine two eligible connections; accepting applies only to that
+    # download.  When on, eligible new downloads use both connections
+    # automatically without prompting.
+    boost_auto: bool = False
+    # Metered/mobile connections are excluded from *automatic* Boost unless
+    # this is explicitly enabled (manual per-download consent still allows
+    # them after the user sees the prompt).
+    boost_allow_metered: bool = False
+
     # --- Duplicate downloads -------------------------------------------------
     # How to handle a download whose URL / destination already exists:
     #   "ask"    — show a conflict dialog (interactive) / auto-rename (batch)
@@ -382,6 +393,8 @@ class AppConfig:
         if instance.duplicate_policy not in ("ask", "allow", "rename", "replace"):
             instance.duplicate_policy = "ask"
         instance.rules_enabled = bool(getattr(instance, "rules_enabled", True))
+        instance.boost_auto = bool(getattr(instance, "boost_auto", False))
+        instance.boost_allow_metered = bool(getattr(instance, "boost_allow_metered", False))
         instance.shutdown_when_done = bool(getattr(instance, "shutdown_when_done", False))
         # 5s is the smallest abort window the UI offers; the controller clamps
         # again to its own absolute range so a hand-edited file cannot produce

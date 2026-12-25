@@ -14,6 +14,38 @@
 /* global Utils, I18N, ModalUI, Components */
 
 const DialogsUI = {
+  /**
+   * One-time per-download Multi-Internet Boost offer.
+   *
+   * Resolves "boost" when the user chooses both connections, or "normal" for
+   * Download normally / closing the dialog.  The choice is passed to the
+   * backend with the new download and persisted on the task, so retries and
+   * resumes never show this prompt again.
+   */
+  async boostPrompt({ meteredAvailable = false } = {}) {
+    const L = (k, f) => I18N.t(k, f);
+    return new Promise((resolve) => {
+      const body = `
+        <div class="confirm-body">
+          <span class="confirm-ico accent">${Utils.icon("wifi", 22)}</span>
+          <p class="confirm-msg">${L("boost.prompt", "Two internet connections are available. Would you like to combine them for a faster download?")}</p>
+          ${meteredAvailable ? `<p class="confirm-sub">${L("boost.prompt_metered", "One of these connections may use mobile data or be metered.")}</p>` : ""}
+        </div>`;
+      const dlg = ModalUI.showModal(body, {
+        title: L("settings.boost", "Multi-Internet Boost"),
+        width: 480,
+        onClose: () => resolve("normal"),
+      });
+      dlg.setFooter(`
+        <button class="btn btn-ghost" id="bpNormal">${Utils.icon("download", 14)} ${L("boost.download_normally", "Download normally")}</button>
+        <button class="btn btn-primary" id="bpBoth">${Utils.icon("bolt", 14)} ${L("boost.use_both", "Use both connections")}</button>`);
+      dlg.qs("#bpNormal").addEventListener("click", () => { resolve("normal"); dlg.close(); });
+      dlg.qs("#bpBoth").addEventListener("click", () => { resolve("boost"); dlg.close(); });
+      const primary = dlg.qs("#bpBoth");
+      if (primary) primary.focus();
+    });
+  },
+
   async confirm({ title, message, okText = I18N.t("confirm.ok", "Confirm"), cancelText = I18N.t("confirm.cancel", "Cancel"), danger = false, icon = null }) {
     return new Promise((resolve) => {
       const dlg = ModalUI.showModal(`

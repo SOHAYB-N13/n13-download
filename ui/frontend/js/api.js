@@ -44,9 +44,10 @@ const API = {
 
   // ── Download actions ──────────────────────────────────────────────
 
-  async addDownload(url, directory, label, checksum, autostart, category, allowDuplicate, resolveConflict, size, contentType, projectId, scheduleStart, scheduleEnd, shutdownWhenDone) {
-    return this._call("add_download", url, directory || "", label || "", checksum || "", autostart !== false, category || "", !!allowDuplicate, resolveConflict || "", Math.max(0, Math.round(size || 0)), contentType || "", projectId || "", scheduleStart || "", scheduleEnd || "", !!shutdownWhenDone);
+  async addDownload(url, directory, label, checksum, autostart, category, allowDuplicate, resolveConflict, size, contentType, projectId, scheduleStart, scheduleEnd, shutdownWhenDone, boostMode) {
+    return this._call("add_download", url, directory || "", label || "", checksum || "", autostart !== false, category || "", !!allowDuplicate, resolveConflict || "", Math.max(0, Math.round(size || 0)), contentType || "", projectId || "", scheduleStart || "", scheduleEnd || "", !!shutdownWhenDone, boostMode || "");
   },
+  async getBoostAvailability(url) { return this._call("get_boost_availability", url || ""); },
   async resolveDestination(baseDir, category) {
     return this._call("resolve_destination", baseDir || "", category || "");
   },

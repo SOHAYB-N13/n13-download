@@ -376,6 +376,33 @@
 .sb-btn.danger { color: var(--danger); }
 .sb-btn.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger-soft); }
 
+/* Multi-Internet Boost row badge (hidden unless boost_status is present) */
+.dl-boost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 8px;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  font-weight: 620;
+  line-height: 1.5;
+  vertical-align: middle;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.dl-boost .ico { width: 11px; height: 11px; flex: none; }
+.dl-boost-text { overflow: hidden; text-overflow: ellipsis; }
+.dl-boost[data-state="continuing_on_one"],
+.dl-boost[data-state="fallback"] {
+  border-color: color-mix(in srgb, var(--warning) 34%, transparent);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
 /* Connections cell */
 .dl-conn {
   display: inline-flex;

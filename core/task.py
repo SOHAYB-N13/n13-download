@@ -209,6 +209,12 @@ class DownloadTask:
     resolved_path: str = ""
     # Live Smart-mode connection status ("4", "4->6") shown in the UI.
     smart_status: str = ""
+    # Multi-Internet Boost choice for this task:
+    #   ""       - inherit (legacy rows behave as automatic/off)
+    #   "auto"   - automatic Boost (metered policy follows the setting)
+    #   "boost"  - user explicitly accepted Boost for this download
+    #   "normal" - user declined / Boost not offered for this download
+    boost_mode: str = ""
 
     def __post_init__(self) -> None:
         # Defensive: callers (JSON rows, legacy files, tests) may pass a string
@@ -255,6 +261,10 @@ class DownloadTask:
             self.schedule_start = ""
             self.schedule_end = ""
         self.shutdown_when_done = bool(self.shutdown_when_done)
+        _boost_mode = str(self.boost_mode or "").strip().lower()
+        self.boost_mode = (
+            _boost_mode if _boost_mode in ("", "auto", "boost", "normal") else ""
+        )
 
     # ------------------------------------------------------------------ #
     # State machine

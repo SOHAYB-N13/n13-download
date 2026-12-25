@@ -184,8 +184,8 @@ def test_legacy_language_codes_are_mapped() -> None:
 # --------------------------------------------------------------------------- #
 
 def test_source_catalog_shape() -> None:
-    assert len(EN) == 1125, f"en-US has {len(EN)} keys"
-    assert len(FA) == 1125, f"fa-IR has {len(FA)} keys"
+    assert len(EN) == 1142, f"en-US has {len(EN)} keys"
+    assert len(FA) == 1142, f"fa-IR has {len(FA)} keys"
     assert not [k for k, v in EN.items() if not v.strip()]
     assert not [k for k, v in FA.items() if not v.strip()]
 
@@ -207,7 +207,7 @@ def test_catalog_is_complete(code: str) -> None:
     unknown = [k for k in catalog if k not in source]
     assert not missing, f"{code}: {len(missing)} missing keys, e.g. {missing[:5]}"
     assert not unknown, f"{code}: {len(unknown)} unknown keys, e.g. {unknown[:5]}"
-    assert len(catalog) == len(source) == 1125
+    assert len(catalog) == len(source) == 1142
 
 
 @pytest.mark.parametrize("code", CODES)

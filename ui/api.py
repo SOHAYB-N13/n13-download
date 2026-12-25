@@ -764,13 +764,53 @@ class Api(ProjectsApiMixin):
         except ProjectError:
             return DEFAULT_PROJECT_ID
 
+    @staticmethod
+    def _resolve_boost_mode(requested: Any, config: AppConfig) -> str:
+        """Normalise the per-download Boost choice.
+
+        Empty means "let the saved automatic setting decide"; explicit
+        "boost"/"normal" comes from the one-time add prompt and is persisted on
+        the task so retries/resumes never ask again.
+        """
+        mode = str(requested or "").strip().lower()
+        if mode not in ("auto", "boost", "normal"):
+            mode = ""
+        if not mode:
+            mode = "auto" if bool(getattr(config, "boost_auto", False)) else "normal"
+        return mode
+
+    def get_boost_availability(self, url: str = "") -> Dict[str, Any]:
+        """Report whether Multi-Internet Boost is offered for a new download."""
+        try:
+            from core.multi_internet import boost_availability
+
+            return boost_availability(self._config, url=url)
+        except Exception as exc:
+            log.debug("Boost availability check failed: %s", exc)
+            return {
+                "available": False,
+                "auto": bool(getattr(self._config, "boost_auto", False)),
+                "prompt": False,
+                "allow_metered": bool(getattr(self._config, "boost_allow_metered", False)),
+                "proxy": False,
+                "vpn": False,
+                "verified": False,
+                "connections": [],
+                "connection_count": 0,
+                "metered_available": False,
+                "metered_unknown": False,
+                "reason": "error",
+                "excluded": [],
+            }
+
     def add_download(self, url: str, directory: str = "", label: str = "",
                      checksum: str = "", autostart: bool = True,
                      category: str = "", allow_duplicate: bool = False,
                      resolve_conflict: str = "", size: int = 0,
                      content_type: str = "", project_id: str = "",
                      schedule_start: str = "", schedule_end: str = "",
-                     shutdown_when_done: bool = False) -> str:
+                     shutdown_when_done: bool = False,
+                     boost_mode: str = "") -> str:
         from core.scheduler import normalize_task_schedule
 
         # Validate the window before any side effect (a "replace" policy would
@@ -839,6 +879,7 @@ class Api(ProjectsApiMixin):
             probe_analysis=probe_analysis, project_id=project_id or "",
             schedule_start=schedule_start, schedule_end=schedule_end,
             shutdown_when_done=shutdown_requested,
+            boost_mode=self._resolve_boost_mode(boost_mode, self._config),
         )
         task_id = self._manager.add(
             request, autostart=autostart, allow_duplicate=allow_duplicate)
@@ -947,6 +988,7 @@ class Api(ProjectsApiMixin):
                 connection_mode=rule["connection_mode"] if rule else "",
                 num_threads=int(rule["num_threads"]) if rule else 0,
                 project_id=project_id or "",
+                boost_mode=self._resolve_boost_mode("", self._config),
             ))
         if not requests:
             return {"added": 0, "duplicates": 0, "skipped": skipped,

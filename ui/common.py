@@ -226,6 +226,10 @@ class DownloadRequest:
     schedule_start: str = ""
     schedule_end: str = ""
     shutdown_when_done: bool = False
+    # Per-download Multi-Internet Boost choice:
+    # "" (inherit/automatic default), "auto", "boost" (explicit consent),
+    # "normal" (declined / not offered).  Carried through retries and resumes.
+    boost_mode: str = ""
 
     @property
     def name(self) -> str:
@@ -287,6 +291,10 @@ class TaskSnapshot:
     # DOWNLOADING may legally transition to PAUSED, so this flag is the only
     # honest way to tell the UI the task is being held.
     control_paused: bool = False
+    # Runtime Multi-Internet Boost status (active paths/speeds/failures).
+    # Not persisted; empty for ordinary non-Boost downloads so their payload
+    # shape stays unchanged.
+    boost_status: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def name(self) -> str:
@@ -334,6 +342,7 @@ class TaskSnapshot:
             "schedule_start": self.schedule_start,
             "schedule_end": self.schedule_end,
             "shutdown_when_done": bool(self.shutdown_when_done),
+            **({"boost_status": dict(self.boost_status)} if self.boost_status else {}),
         }
 
 
@@ -357,6 +366,7 @@ class DownloadRunner(Protocol):
         status_callback: Optional[Callable[[str], None]] = None,
         path_callback: Optional[Callable[[str], None]] = None,
         smart_callback: Optional[Callable[[str], None]] = None,
+        boost_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> bool:
         ...  # pragma: no cover
 
@@ -378,6 +388,8 @@ class _TaskRecord:
     # Probe hand-off carried from the original DownloadRequest into the
     # worker thread (task-scoped; never persisted).
     probe_analysis: Any = None
+    # Live Multi-Internet Boost status snapshot (runtime only).
+    boost_status: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def id(self) -> str:
@@ -453,6 +465,19 @@ class TaskManager(ProjectAdmissionMixin):
         project_gates: Optional[Dict[str, Any]] = None,
     ) -> None:
         self._runner = runner
+        # Legacy fake runners in existing tests only accept the three original
+        # callbacks.  Detect boost_callback support once instead of changing
+        # their call signature or catching a TypeError from inside the runner.
+        self._runner_accepts_boost_cb = False
+        try:
+            import inspect
+
+            params = inspect.signature(runner.download).parameters
+            self._runner_accepts_boost_cb = "boost_callback" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+        except Exception:
+            self._runner_accepts_boost_cb = False
         self._config = config
         self._storage_dir = Path(storage_dir)
         self._storage_dir.mkdir(parents=True, exist_ok=True)
@@ -553,6 +578,9 @@ class TaskManager(ProjectAdmissionMixin):
             schedule_start=task.schedule_start,
             schedule_end=task.schedule_end,
             shutdown_when_done=task.shutdown_when_done,
+            # Legacy rows have no stored Boost consent; they must keep using
+            # the normal path even if automatic Boost is enabled later.
+            boost_mode=task.boost_mode or "normal",
         )
 
     def _queue_index(self, task_id: str) -> int:
@@ -675,6 +703,7 @@ class TaskManager(ProjectAdmissionMixin):
             schedule_end=t.schedule_end,
             shutdown_when_done=bool(t.shutdown_when_done),
             control_paused=bool(rec.control.paused and t.status != TaskStatus.PAUSED),
+            boost_status=dict(rec.boost_status),
         )
 
     def get(self, task_id: str) -> Optional[TaskSnapshot]:
@@ -752,6 +781,7 @@ class TaskManager(ProjectAdmissionMixin):
                 schedule_start=request.schedule_start,
                 schedule_end=request.schedule_end,
                 shutdown_when_done=request.shutdown_when_done,
+                boost_mode=request.boost_mode,
             )
             task_id = task.id
             rec = _TaskRecord(task=task, probe_analysis=request.probe_analysis)
@@ -1303,8 +1333,12 @@ class TaskManager(ProjectAdmissionMixin):
     def set_scheduler_gate(self, on: bool) -> None:
         """Temporarily block new downloads from starting (scheduler window)."""
         with self._lock:
+            was_on = self._scheduler_gate
             self._scheduler_gate = bool(on)
-        if not on:
+        # Only an actual gate opening may start waiting work.  Scheduler.start
+        # calls on_gate(False) immediately; when the gate was already open that
+        # must not auto-start restored tasks whose resume_on_startup is off.
+        if was_on and not on:
             self._start_next()
 
     def pause_all(self) -> None:
@@ -1486,6 +1520,7 @@ class TaskManager(ProjectAdmissionMixin):
                 rec.task.retry_count = (rec.task.retry_count or 0) + 1
                 rec.task.requeue(reason="")
                 rec.task.reset_speed()
+                rec.boost_status = {}
                 rec.control = TaskControl()
                 self._schedule_paused.discard(task_id)
                 self._save_task_locked(rec)
@@ -1716,6 +1751,7 @@ class TaskManager(ProjectAdmissionMixin):
         except TransitionError:
             return False
         rec.control = TaskControl()
+        rec.boost_status = {}
         rec.task.error = ""
         rec.task.completed_at = None
         self._acquire_slot(rec.task.project_id)
@@ -1871,6 +1907,10 @@ class TaskManager(ProjectAdmissionMixin):
             # released, and the project counter must be decremented for the same
             # project it was incremented for.
             slot_project = (task.project_id if task else "") or DEFAULT_PROJECT_ID
+            if rec is not None and rec.boost_status:
+                # A new attempt must never display the previous attempt's
+                # runtime Boost status before its own callback reports.
+                rec.boost_status = {}
 
         # Attach the task-scoped probe hand-off so the runner can reuse the
         # UI's probe result instead of probing the same URL a second time.
@@ -1904,18 +1944,25 @@ class TaskManager(ProjectAdmissionMixin):
             self._apply_analysis(rec, analysis)
             if self._transition_record(rec, TaskStatus.STARTING):
                 try:
-                    ok = bool(
-                        self._runner.download(
-                            task.id,
-                            request,
-                            analysis,
-                            lambda c, t: self.update_progress(task_id, c, t),
-                            control,
-                            self._task_status_cb(task_id),
-                            self._task_path_cb(task_id),
-                            self._task_smart_cb(task_id),
-                        )
+                    call_args = (
+                        task.id,
+                        request,
+                        analysis,
+                        lambda c, t: self.update_progress(task_id, c, t),
+                        control,
+                        self._task_status_cb(task_id),
+                        self._task_path_cb(task_id),
+                        self._task_smart_cb(task_id),
                     )
+                    if self._runner_accepts_boost_cb:
+                        ok = bool(
+                            self._runner.download(
+                                *call_args,
+                                boost_callback=self._task_boost_cb(task_id),
+                            )
+                        )
+                    else:
+                        ok = bool(self._runner.download(*call_args))
                 except TaskCancelled:
                     cancelled = True
                 except Exception as exc:
@@ -2106,6 +2153,26 @@ class TaskManager(ProjectAdmissionMixin):
                     return
                 if rec.task.smart_status != text:
                     rec.task.smart_status = text
+                    snap = self._snap(rec)
+            if snap:
+                self._emit("updated", snap)
+
+        return _cb
+
+    def _task_boost_cb(self, task_id: str) -> Callable[[Dict[str, Any]], None]:
+        """Live Multi-Internet Boost status for the UI (not persisted)."""
+
+        def _cb(status: Dict[str, Any]) -> None:
+            if not isinstance(status, dict):
+                return
+            snap: Optional[TaskSnapshot] = None
+            with self._lock:
+                rec = self._tasks.get(task_id)
+                if rec is None or rec.removed:
+                    return
+                data = dict(status)
+                if rec.boost_status != data:
+                    rec.boost_status = data
                     snap = self._snap(rec)
             if snap:
                 self._emit("updated", snap)
